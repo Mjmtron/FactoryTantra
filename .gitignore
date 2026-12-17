@@ -1,0 +1,28 @@
+# Secrets
+**/.env
+**/.env.*
+!**/.env.example
+# Python
+**/.venv/
+**/.venv_old/
+**/__pycache__/
+**/.pytest_cache/
+*.pyc
+# Flutter / Android
+**/.dart_tool/
+**/.flutter-plugins-dependencies
+**/.idea/
+**/build/
+**/*.iml
+local.properties
+# Server data
+**/storage/attachments/*
+**/storage/backups/*
+**/storage/logs/*
+**/storage/tantra.pid
+# Operating system
+.DS_Store
+Thumbs.db
+desktop.ini
+# Archives
+*.zip

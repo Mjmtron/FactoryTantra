@@ -1,0 +1,296 @@
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
+
+import '../../core/models/models.dart';
+import '../../core/network/api_exception.dart';
+import '../../core/util/json_util.dart';
+import '../../state/app_state.dart';
+import '../../ui/theme.dart';
+import '../../ui/widgets.dart';
+import 'order_detail_screen.dart';
+
+class OrdersScreen extends StatefulWidget {
+  const OrdersScreen({super.key});
+  @override
+  State<OrdersScreen> createState() => _OrdersScreenState();
+}
+
+class _OrdersScreenState extends State<OrdersScreen> {
+  String _search = '';
+  String _status = '';
+
+  Future<void> _newOrder() async {
+    final app = context.read<AppState>();
+    final companies = asMapList(await app.api.get('/companies'));
+    if (!mounted) return;
+    final number = TextEditingController();
+    final newCompany = TextEditingController();
+    int? companyId = companies.isEmpty ? null : asInt(companies.first['id']);
+    DateTime? due;
+    int priority = 2;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, set) => AlertDialog(
+          title: const Text('New order'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Field('Order number', number),
+                DropdownButtonFormField<int>(
+                  initialValue: companyId,
+                  decoration: const InputDecoration(labelText: 'Company'),
+                  items: [
+                    for (final co in companies)
+                      DropdownMenuItem(value: asInt(co['id']), child: Text(asStr(co['name']))),
+                    const DropdownMenuItem(value: -1, child: Text('+ New company...')),
+                  ],
+                  onChanged: (v) => set(() => companyId = v),
+                ),
+                if (companyId == -1 || companies.isEmpty) ...[
+                  const SizedBox(height: 10),
+                  Field('New company name', newCompany),
+                ],
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.event),
+                  label: Text(due == null ? 'Expected delivery' : DateFormat('d MMM y').format(due!)),
+                  onPressed: () async {
+                    final d = await showDatePicker(
+                      context: c,
+                      firstDate: DateTime.now().subtract(const Duration(days: 30)),
+                      lastDate: DateTime.now().add(const Duration(days: 900)),
+                      initialDate: due ?? DateTime.now().add(const Duration(days: 14)),
+                    );
+                    if (d != null) set(() => due = d);
+                  },
+                ),
+                const SizedBox(height: 10),
+                SegmentedButton<int>(
+                  segments: const [
+                    ButtonSegment(value: 1, label: Text('Urgent')),
+                    ButtonSegment(value: 2, label: Text('High')),
+                    ButtonSegment(value: 3, label: Text('Normal')),
+                  ],
+                  selected: {priority},
+                  onSelectionChanged: (v) => set(() => priority = v.first),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Create')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !mounted || number.text.trim().isEmpty) return;
+    await runGuarded(context, () async {
+      var cid = companyId;
+      if (cid == null || cid == -1) {
+        final co = await app.api.post('/companies', {'name': newCompany.text.trim()}) as Map<String, dynamic>;
+        cid = asInt(co['id']);
+      }
+      final o = await app.api.post('/orders', {
+        'order_number': number.text.trim(),
+        'company_id': cid,
+        'priority': priority,
+        if (due != null) 'expected_delivery': due!.toIso8601String().substring(0, 10),
+      }) as Map<String, dynamic>;
+      app.tick++;
+      if (mounted) {
+        Navigator.of(context).push(MaterialPageRoute(builder: (_) => OrderDetailScreen(orderId: asInt(o['id']))));
+      }
+    });
+  }
+
+  Future<void> _import() async {
+    final app = context.read<AppState>();
+    final pick = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['xlsx', 'csv'],
+      withData: true,
+    );
+    if (pick == null || pick.files.isEmpty || pick.files.first.bytes == null) return;
+    final f = pick.files.first;
+    Future<Map<String, dynamic>> send(bool dry) async {
+      try {
+        return (await app.api.upload(
+          '/import/orders',
+          fileField: 'file',
+          filename: f.name,
+          bytes: f.bytes!,
+          fields: {'dry_run': '$dry', 'create_missing_companies': 'true'},
+        )) as Map<String, dynamic>;
+      } on ApiException catch (e) {
+        if (e.status == 422 && e.details is Map) return Map<String, dynamic>.from(e.details as Map);
+        rethrow;
+      }
+    }
+
+    try {
+      final check = await send(true);
+      if (!mounted) return;
+      if (check['ok'] != true) {
+        final errs = asMapList(check['errors']);
+        await showDialog<void>(
+          context: context,
+          builder: (c) => AlertDialog(
+            title: Text('${errs.length} problem(s) found - nothing imported'),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  for (final e in errs.take(60))
+                    Text(asInt(e['row']) > 0 ? 'Row ${e['row']}: ${e['error']}' : '${e['error']}'),
+                ],
+              ),
+            ),
+            actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('OK'))],
+          ),
+        );
+        return;
+      }
+      final im = Map<String, dynamic>.from(check['imported'] as Map);
+      final go = await confirmDialog(
+        context,
+        'File is valid',
+        'Import ${im['orders']} order(s), ${im['suborders']} suborder(s), ${im['components']} component(s)?',
+        ok: 'IMPORT',
+      );
+      if (!go || !mounted) return;
+      await send(false);
+      app.tick++;
+      if (mounted) toast(context, 'Import complete');
+    } catch (e) {
+      if (mounted) toast(context, errText(e), error: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.read<AppState>();
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _newOrder,
+        icon: const Icon(Icons.add),
+        label: const Text('NEW ORDER'),
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    decoration: const InputDecoration(
+                      hintText: 'Search order number',
+                      prefixIcon: Icon(Icons.search),
+                      isDense: true,
+                    ),
+                    onChanged: (v) => setState(() => _search = v),
+                  ),
+                ),
+                PopupMenuButton<String>(
+                  icon: const Icon(Icons.filter_list),
+                  onSelected: (v) => setState(() => _status = v),
+                  itemBuilder: (_) => [
+                    for (final s in const ['', 'open', 'in_progress', 'completed'])
+                      PopupMenuItem(value: s, child: Text(s.isEmpty ? 'All' : statusLabel(s))),
+                  ],
+                ),
+                if (app.can('orders.import'))
+                  IconButton(tooltip: 'Import Excel/CSV', icon: const Icon(Icons.upload_file), onPressed: _import),
+              ],
+            ),
+          ),
+          Expanded(
+            child: AsyncView<List<OrderSummary>>(
+              key: ValueKey('$_search$_status'),
+              load: () async => mapList(
+                await app.api.get(
+                  '/orders',
+                  query: {if (_search.isNotEmpty) 'search': _search, if (_status.isNotEmpty) 'status': _status},
+                ),
+                OrderSummary.fromJson,
+              ),
+              builder: (context, orders, refresh) {
+                if (orders.isEmpty) {
+                  return const EmptyState('No orders yet. Tap NEW ORDER to create one.', icon: Icons.receipt_long);
+                }
+                return ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 90),
+                  itemCount: orders.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 10),
+                  itemBuilder: (context, i) {
+                    final o = orders[i];
+                    return Card(
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: () =>
+                            Navigator.of(context)
+                                .push(MaterialPageRoute(builder: (_) => OrderDetailScreen(orderId: o.id))),
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Text(
+                                    o.orderNumber,
+                                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  StatusChip(o.status),
+                                  const Spacer(),
+                                  PriorityChip(o.priority),
+                                ],
+                              ),
+                              Text(o.company, style: const TextStyle(color: Palette.muted)),
+                              const SizedBox(height: 8),
+                              GameBar(
+                                value: o.progressPct / 100,
+                                color: o.progressPct >= 100 ? Palette.green : Palette.teal,
+                              ),
+                              const SizedBox(height: 6),
+                              Row(
+                                children: [
+                                  Text(
+                                    '${o.progressPct.toStringAsFixed(0)}%  |  ${o.components} components',
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                  const Spacer(),
+                                  if (o.expectedDelivery != null)
+                                    Text(
+                                      'Due ${DateFormat('d MMM').format(o.expectedDelivery!)}',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: o.isLate ? Palette.red : Palette.muted,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

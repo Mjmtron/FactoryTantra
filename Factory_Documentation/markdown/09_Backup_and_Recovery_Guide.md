@@ -1,0 +1,43 @@
+# Backup and Recovery Guide
+
+## What is backed up
+One zip per backup in `storage/backups/` named `tantra_YYYYMMDD_HHMMSS.zip` containing:
+`db.dump` (full PostgreSQL dump, custom format), `attachments/` (drawings and uploads), `MANIFEST.txt`.
+
+## Make a backup
+```bash
+python -m scripts.backup               # keeps the newest 14 backups
+python -m scripts.backup --keep 30
+python -m scripts.backup --out /mnt/usb/factory-backups
+```
+Windows: `.\scripts\backup.ps1`. Requires `pg_dump` on PATH (installed with PostgreSQL; on Windows add
+`C:\Program Files\PostgreSQL\16\bin` to PATH).
+
+**Automatic:** the installer with `--service` / `-Service` schedules a nightly 02:00 backup (cron / Task Scheduler). Check
+`storage/backups/backup.log` (Linux). **Copy the files off the computer** - a backup on the same disk does not protect against disk failure or theft.
+Simple options: a USB drive and a weekly copy, or `rsync`/`robocopy` to another PC.
+
+## Restore
+1. **Stop the server** (`scripts/stop.sh`, `.\scripts\stop.ps1`, or `sudo systemctl stop tantra`).
+2. ```bash
+   python -m scripts.restore storage/backups/tantra_20261110_020000.zip --yes
+   ```
+   Windows: `.\scripts\restore.ps1 storage\backups\tantra_20261110_020000.zip`.
+   - Refuses to run without `--yes` (it replaces **all** current data).
+   - First saves the current state as `tantra_prerestore_*.zip`.
+   - Restores inside one transaction: if anything fails the database is left unchanged.
+   - Replaces the `attachments/` folder with the backup's.
+3. Start the server and check `/health`. Phones keep working; anything queued offline on phones will be re-checked against the restored data (it may be rejected as a conflict if it no longer fits).
+
+## Restoring onto a new computer
+Install the server (`02_Server_Setup_Guide`), copy the backup zip into `storage/backups/`, run the restore command, start the server, and point the phones
+at the new address (or give the new PC the old fixed IP). Reuse the old `.env` `SECRET_KEY` to keep phones signed in; a new key just means everyone signs in again.
+
+## Verified
+The backup -> delete data -> restore cycle was executed during development: users and an uploaded file came back, a safety backup was created, and the command
+refused to run without `--yes`.
+
+## Good practice
+- Test a restore on a spare PC twice a year.
+- Keep at least one backup that is older than 30 days (set `--keep` accordingly).
+- Before any update or migration: `python -m scripts.backup`.

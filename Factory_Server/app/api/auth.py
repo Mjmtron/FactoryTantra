@@ -1,0 +1,89 @@
+from datetime import datetime, timedelta, timezone
+from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+from slowapi import Limiter
+from slowapi.util import get_remote_address
+from app.api.deps import current_user, perms_of
+from app.core.config import get_settings
+from app.core.db import get_db
+from app.core.security import (decode_token, hash_password, make_access_token, make_refresh_token, verify_password)
+from app.models import User, UserSession
+from app.schemas.auth import ChangePasswordIn, LoginIn, RefreshIn, TokenOut
+from app.services.audit import audit
+
+router = APIRouter(prefix="/auth", tags=["auth"])
+limiter = Limiter(key_func=get_remote_address, default_limits=[get_settings().rate_limit_default])
+MAX_FAILS, LOCK_MINUTES = 5, 15
+
+
+def user_out(u: User) -> dict:
+    e = u.employee
+    return {"id": u.id, "username": u.username, "full_name": u.full_name, "role": u.role.name,
+            "is_active": u.is_active, "department_id": e.department_id if e else None,
+            "department": e.department.name if e and e.department else None,
+            "workstation": e.workstation if e else "", "xp": e.xp if e else 0, "level": e.level if e else 1,
+            "permissions": sorted(perms_of(u))}
+
+
+@router.post("/login", response_model=TokenOut)
+@limiter.limit(get_settings().rate_limit_login)
+def login(request: Request, body: LoginIn, db: Session = Depends(get_db)):
+    user = db.scalar(select(User).where(User.username == body.username))
+    now = datetime.now(timezone.utc)
+    # Same generic error for unknown user / bad password / deactivated, so accounts cannot be enumerated.
+    bad = HTTPException(401, "Invalid username or password")
+    if not user:
+        raise bad
+    if user.locked_until and user.locked_until > now:
+        raise HTTPException(423, "Account temporarily locked after repeated failures. Try again later.")
+    if not verify_password(body.password, user.password_hash):
+        user.failed_logins += 1
+        if user.failed_logins >= MAX_FAILS:
+            user.locked_until = now + timedelta(minutes=LOCK_MINUTES)
+            user.failed_logins = 0
+        db.commit()  # persist the counter even though we are about to raise
+        raise bad
+    if not user.is_active:
+        raise bad
+    user.failed_logins, user.locked_until = 0, None
+    sess = UserSession(user_id=user.id, device_name=body.device_name)
+    db.add(sess)
+    db.flush()
+    audit(db, user, "login", "user", user.id, {"device": body.device_name})
+    return TokenOut(access_token=make_access_token(user.id, sess.id), refresh_token=make_refresh_token(user.id, sess.id),
+                    must_change_password=user.must_change_password)
+
+
+@router.post("/refresh", response_model=TokenOut)
+def refresh(body: RefreshIn, db: Session = Depends(get_db)):
+    data = decode_token(body.refresh_token, "refresh")
+    if not data:
+        raise HTTPException(401, "Invalid refresh token")
+    sess, user = db.get(UserSession, data["sid"]), db.get(User, int(data["sub"]))
+    if not sess or sess.revoked_at or not user or not user.is_active:
+        raise HTTPException(401, "Session revoked")
+    return TokenOut(access_token=make_access_token(user.id, sess.id), refresh_token=make_refresh_token(user.id, sess.id),
+                    must_change_password=user.must_change_password)
+
+
+@router.post("/logout", status_code=204)
+def logout(cred=Depends(current_user), db: Session = Depends(get_db)):
+    now = datetime.now(timezone.utc)
+    for s in db.scalars(select(UserSession).where(UserSession.user_id == cred.id, UserSession.revoked_at.is_(None))):
+        s.revoked_at = now  # simple policy: logout ends all of this user's sessions
+    return None
+
+
+@router.get("/me")
+def me(user: User = Depends(current_user)):
+    return user_out(user)
+
+
+@router.post("/change-password", status_code=204)
+def change_password(body: ChangePasswordIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    if not verify_password(body.old_password, user.password_hash):
+        raise HTTPException(400, "Old password is incorrect")
+    user.password_hash = hash_password(body.new_password)
+    user.must_change_password = False
+    audit(db, user, "password.change", "user", user.id)
