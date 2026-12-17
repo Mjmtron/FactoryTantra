@@ -24,7 +24,8 @@ def user_out(u: User) -> dict:
             "department": e.department.name if e and e.department else None,
             "job_title_id": e.job_title_id if e else None,
             "job_title": e.job_title.name if e and e.job_title else None,
-            "workstation": e.workstation if e else "", "availability": e.availability if e else "available", "xp": e.xp if e else 0, "level": e.level if e else 1,
+            "workstation": e.workstation if e else "", "availability": e.availability if e else "available", "xp": (e.xp if e else 0) if u.role.name != "owner" else 0, "level": (e.level if e else 1) if u.role.name != "owner" else 1,
+            "xp_enabled": u.role.name != "owner",
             "permissions": sorted(perms_of(u))}
 
 

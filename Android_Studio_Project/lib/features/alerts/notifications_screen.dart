@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/models/models.dart';
+import '../../core/util/json_util.dart';
 import '../../state/app_state.dart';
 import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
@@ -55,7 +56,7 @@ class NotificationsScreen extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                DropdownButtonFormField<String>(
+                DropdownButtonFormField<String>(isExpanded: true, 
                   initialValue: target,
                   decoration: const InputDecoration(labelText: 'To'),
                   items: const [
@@ -119,16 +120,34 @@ class NotificationsScreen extends StatelessWidget {
           return list;
         },
         builder: (context, items, refresh) {
-          if (items.isEmpty) return const EmptyState('No notifications yet.', icon: Icons.notifications_none);
-          return ListView.separated(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 90),
-            itemCount: items.length + 1,
-            separatorBuilder: (_, __) => const SizedBox(height: 8),
-            itemBuilder: (context, i) {
-              if (i == 0) {
-                return Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton.icon(
+          Widget header() => Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 4,
+              children: [
+                if (app.can('notifications.send'))
+                  TextButton.icon(
+                    icon: const Icon(Icons.outbox),
+                    label: const Text('Sent'),
+                    onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SentMessagesScreen())),
+                  ),
+                if (items.any((e) => e.isRead))
+                  TextButton.icon(
+                    icon: const Icon(Icons.delete_sweep_outlined),
+                    label: const Text('Clear read'),
+                    onPressed: () async {
+                      if (!await confirmDialog(context, 'Clear read notifications?', 'Only your own read notifications are deleted.', ok: 'Clear')) return;
+                      if (!context.mounted) return;
+                      await runGuarded(context, () async {
+                        await app.api.post('/notifications/clear', {'read_only': true});
+                        await app.refreshUnread();
+                        await refresh();
+                      }, success: 'Cleared');
+                    },
+                  ),
+                if (items.any((e) => !e.isRead))
+                  TextButton.icon(
                     icon: const Icon(Icons.done_all),
                     label: const Text('Mark all read'),
                     onPressed: () async {
@@ -139,18 +158,43 @@ class NotificationsScreen extends StatelessWidget {
                       });
                     },
                   ),
-                );
-              }
+              ],
+            ),
+          );
+          if (items.isEmpty) {
+            return ListView(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 90),
+              children: [header(), const SizedBox(height: 240, child: EmptyState('No notifications yet.', icon: Icons.notifications_none))],
+            );
+          }
+          return ListView.separated(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 90),
+            itemCount: items.length + 1,
+            separatorBuilder: (_, __) => const SizedBox(height: 8),
+            itemBuilder: (context, i) {
+              if (i == 0) return header();
               final n = items[i - 1];
               return Card(
                 child: ListTile(
                   leading: Icon(_icon(n.kind), color: n.isRead ? Palette.muted : Palette.amber),
-                  title: Text(n.title, style: TextStyle(fontWeight: n.isRead ? FontWeight.w500 : FontWeight.w800)),
+                  title: Text(n.title, maxLines: 2, overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontWeight: n.isRead ? FontWeight.w500 : FontWeight.w800)),
                   subtitle: Text(
                     [
                       if (n.body.isNotEmpty) n.body,
-                      if (n.createdAt != null) DateFormat('d MMM HH:mm').format(n.createdAt!.toLocal()),
+                      if (n.createdAt != null) DateFormat('d MMM HH:mm').format(n.createdAt!.toLocal()) + (n.edited ? '  (edited)' : ''),
                     ].join('\n'),
+                  ),
+                  trailing: IconButton(
+                    tooltip: 'Delete',
+                    icon: const Icon(Icons.delete_outline, size: 20),
+                    onPressed: () async {
+                      await runGuarded(context, () async {
+                        await app.api.delete('/notifications/${n.id}');
+                        await app.refreshUnread();
+                        await refresh();
+                      });
+                    },
                   ),
                   isThreeLine: n.body.isNotEmpty,
                   onTap: n.isRead
@@ -162,6 +206,97 @@ class NotificationsScreen extends StatelessWidget {
                             await refresh();
                           });
                         },
+                ),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+}
+
+
+/// Messages I sent: edit the text for everybody, or unsend (removes it from every inbox).
+class SentMessagesScreen extends StatelessWidget {
+  const SentMessagesScreen({super.key});
+
+  Future<void> _edit(BuildContext context, Map<String, dynamic> m, Future<void> Function() refresh) async {
+    final app = context.read<AppState>();
+    final title = TextEditingController(text: asStr(m['title']));
+    final body = TextEditingController(text: asStr(m['body']));
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Edit message'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text('Everyone who received it sees the new text and an "edited" mark.', style: TextStyle(fontSize: 12)),
+            const SizedBox(height: 10),
+            Field('Title', title),
+            Field('Details', body, lines: 3),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Save')),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted || title.text.trim().isEmpty) return;
+    await runGuarded(context, () async {
+      await app.api.patch('/notifications/sent/${m['message_id']}', {'title': title.text.trim(), 'body': body.text.trim()});
+      await refresh();
+    }, success: 'Message updated');
+  }
+
+  Future<void> _unsend(BuildContext context, Map<String, dynamic> m, Future<void> Function() refresh) async {
+    final app = context.read<AppState>();
+    if (!await confirmDialog(context, 'Unsend message?', 'It disappears from the inbox of all ${asInt(m['recipients'])} recipients.', ok: 'Unsend')) return;
+    if (!context.mounted) return;
+    await runGuarded(context, () async {
+      await app.api.delete('/notifications/sent/${m['message_id']}');
+      await refresh();
+    }, success: 'Message unsent');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.read<AppState>();
+    return Scaffold(
+      appBar: AppBar(title: const Text('Sent messages')),
+      body: AsyncView<List<Map<String, dynamic>>>(
+        load: () async => asMapList(await app.api.get('/notifications/sent')),
+        builder: (context, items, refresh) {
+          if (items.isEmpty) return const EmptyState('You have not sent any messages yet.', icon: Icons.outbox);
+          return ListView.separated(
+            padding: const EdgeInsets.all(12),
+            itemCount: items.length,
+            separatorBuilder: (_, __) => const SizedBox(height: 8),
+            itemBuilder: (context, i) {
+              final m = items[i];
+              final when = asDate(m['created_at']);
+              return Card(
+                child: ListTile(
+                  title: Text(asStr(m['title']), maxLines: 2, overflow: TextOverflow.ellipsis),
+                  subtitle: Text(
+                    [
+                      if (asStr(m['body']).isNotEmpty) asStr(m['body']),
+                      '${asInt(m['recipients'])} recipients | ${asInt(m['read_by'])} read'
+                          '${when != null ? ' | ${DateFormat('d MMM HH:mm').format(when.toLocal())}' : ''}'
+                          '${m['edited_at'] != null ? ' | edited' : ''}',
+                    ].join('\n'),
+                    maxLines: 4,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  isThreeLine: asStr(m['body']).isNotEmpty,
+                  trailing: PopupMenuButton<String>(
+                    onSelected: (v) => v == 'edit' ? _edit(context, m, refresh) : _unsend(context, m, refresh),
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(value: 'edit', child: Text('Edit')),
+                      PopupMenuItem(value: 'unsend', child: Text('Unsend')),
+                    ],
+                  ),
                 ),
               );
             },

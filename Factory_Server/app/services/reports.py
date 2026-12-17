@@ -43,7 +43,7 @@ def production(db, days, label, d_from=None, d_to=None, company_id=None, departm
 
 
 def order_completion(db, d_from=None, d_to=None, company_id=None, department_id=None):
-    q = select(Order).order_by(Order.expected_delivery.nulls_last())
+    q = select(Order).where(Order.status != "removed").order_by(Order.expected_delivery.nulls_last())
     if company_id:
         q = q.where(Order.company_id == company_id)
     rows = []

@@ -97,3 +97,7 @@ See `31_iOS_App_with_Codemagic` (cloud Mac build, TestFlight; needs an Apple Dev
 - **Live checks of the core against a running server** (needs the server with demo data and an owner):
   `dart run tool/verify_core.dart http://SERVER:8000` (41 checks) and `dart run tool/verify_v21.dart http://SERVER:8000` (47 checks).
   Both expect freshly seeded data (see `23_Developer_Notes`).
+
+
+## V2.3
+Build steps are unchanged (`tool/bootstrap`, `flutter pub get`, `flutter analyze`, `flutter test`, `flutter build apk`). V2.3 adds `lib/features/awi/` and `lib/core/v23/`. **The screens were never compiled in the build environment** (the Dart core under them was analysed and run live): run `flutter analyze` and `flutter test` first and expect small fixes (guide 26 lists exactly what is unverified).

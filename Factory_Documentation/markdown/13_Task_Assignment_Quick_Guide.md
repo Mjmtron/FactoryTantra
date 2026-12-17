@@ -19,5 +19,5 @@ Detailed rules are in `08_Employee_Management_and_Task_Assignment`. This is the 
 4. Record progress on your task; mandatory fields are marked `*`; your entries are kept if something is missing or the server is unreachable.
 
 ## Why a task is not offered to / assigned to someone
-Not eligible (job title / department not linked to the stage), On leave or Unavailable, at their maximum active tasks, automatic assignment switched off for them,
+Not eligible (no linked job title, no default task for the stage, and department not linked), On leave (automatic) / On leave or Unavailable (self-claim), at their maximum active tasks, automatic assignment switched off for them,
 previous stage not finished, order not open.

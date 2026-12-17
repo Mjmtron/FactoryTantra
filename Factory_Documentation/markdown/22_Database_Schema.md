@@ -570,3 +570,174 @@ Constraints / unique indexes: uq_user_achievement
 | reason | VARCHAR(300) | no |  |
 | awarded_by | INTEGER | yes | FK users.id |
 | created_at | DATETIME | no | default now() |
+
+
+## Migration 0008 (v2.2) - additive columns
+| Table | Column | Type | Meaning |
+|---|---|---|---|
+| orders | removed_at, removed_by (FK users), removed_reason, previous_status, original_order_number | timestamptz / int / text / varchar | Soft removal: status `removed`; `order_number` gets a `~removed-<id>` suffix so the number can be used again; restore reverses it |
+| inventory_items | is_archived (default false), archived_at | boolean / timestamptz | Removed stock line (ledger history kept) |
+| machines | is_active (default true) | boolean | Retired machine (hidden) |
+| notifications | message_id (varchar 36, indexed), sender_id (FK users, SET NULL, indexed), edited_at | | Groups the copies of one human message so the sender can edit / unsend it |
+| indexes | ix_notifications_user_read, ix_user_sessions_created_at, ix_excel_import_sessions_created_at | | Speed up the weekly clean-up |
+Downgrade removes these columns (tested).
+
+
+# V2.3 additions (migrations 0009 and 0010, all additive)
+
+
+### `xp_transactions`
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| id | INTEGER | no | PK |
+| user_id | INTEGER | no | FK -> users.id |
+| bucket | VARCHAR(10) | no |  |
+| kind | VARCHAR(15) | no |  |
+| amount | INTEGER | no |  |
+| production_log_id | INTEGER | yes | FK -> production_logs.id |
+| group_id | VARCHAR(36) | yes |  |
+| reason | TEXT | no |  |
+| details | JSONB | no |  |
+| created_by | INTEGER | yes | FK -> users.id |
+| idempotency_key | VARCHAR(80) | yes | unique |
+| created_at | DATETIME | no |  |
+
+Indexes: `ix_xp_transactions_production_log_id`, `ix_xpt_user_bucket`, `ix_xp_transactions_user_id`
+
+### `production_corrections`
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| id | INTEGER | no | PK |
+| production_log_id | INTEGER | no | FK -> production_logs.id |
+| component_process_id | INTEGER | no | FK -> component_processes.id |
+| requested_by | INTEGER | no | FK -> users.id |
+| original_user_id | INTEGER | no | FK -> users.id |
+| original_completed | INTEGER | no |  |
+| original_rejected | INTEGER | no |  |
+| corrected_completed | INTEGER | no |  |
+| corrected_rejected | INTEGER | no |  |
+| reason | TEXT | no |  |
+| error_class | VARCHAR(40) | no |  |
+| status | VARCHAR(12) | no |  |
+| decided_by | INTEGER | yes | FK -> users.id |
+| decided_at | DATETIME | yes |  |
+| decision_note | TEXT | no |  |
+| reversal_log_id | INTEGER | yes | FK -> production_logs.id |
+| xp_delta | INTEGER | no |  |
+| material_adjustment_needed | BOOLEAN | no |  |
+| created_at | DATETIME | no |  |
+
+Indexes: `ix_production_corrections_production_log_id`, `uq_corr_one_open_per_log`, `ix_production_corrections_component_process_id`
+
+### `anomaly_records`
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| id | INTEGER | no | PK |
+| kind | VARCHAR(40) | no |  |
+| severity | VARCHAR(10) | no |  |
+| user_id | INTEGER | yes | FK -> users.id |
+| production_log_id | INTEGER | yes | FK -> production_logs.id |
+| component_process_id | INTEGER | yes | FK -> component_processes.id |
+| message | TEXT | no |  |
+| details | JSONB | no |  |
+| status | VARCHAR(12) | no |  |
+| reviewed_by | INTEGER | yes | FK -> users.id |
+| reviewed_at | DATETIME | yes |  |
+| review_note | TEXT | no |  |
+| created_at | DATETIME | no |  |
+
+Indexes: `ix_anomaly_records_kind`, `ix_anomaly_records_status`, `ix_anomaly_records_user_id`
+
+### `process_skill_requirements`
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| process_id | INTEGER | no | PK, FK -> processes.id |
+| min_rating | INTEGER | no |  |
+| restricted | BOOLEAN | no |  |
+| updated_by | INTEGER | yes | FK -> users.id |
+| updated_at | DATETIME | no |  |
+
+### `skill_profiles`
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| user_id | INTEGER | no | PK, FK -> users.id |
+| process_id | INTEGER | no | PK, FK -> processes.id |
+| rating | FLOAT | no |  |
+| quality_ema | FLOAT | yes |  |
+| samples | INTEGER | no |  |
+| last_assessed_at | DATETIME | yes |  |
+| last_activity_at | DATETIME | yes |  |
+| updated_at | DATETIME | no |  |
+
+### `skill_assessments`
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| id | INTEGER | no | PK |
+| user_id | INTEGER | no | FK -> users.id |
+| process_id | INTEGER | no | FK -> processes.id |
+| assessor_id | INTEGER | no | FK -> users.id |
+| score | INTEGER | no |  |
+| kind | VARCHAR(20) | no |  |
+| rating_before | FLOAT | no |  |
+| rating_after | FLOAT | no |  |
+| note | TEXT | no |  |
+| created_at | DATETIME | no |  |
+
+Indexes: `ix_skill_assessments_user_id`
+
+### `training_records`
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| id | INTEGER | no | PK |
+| user_id | INTEGER | no | FK -> users.id |
+| process_id | INTEGER | yes | FK -> processes.id |
+| title | VARCHAR(200) | no |  |
+| trainer_id | INTEGER | yes | FK -> users.id |
+| status | VARCHAR(12) | no |  |
+| completed_at | DATETIME | yes |  |
+| note | TEXT | no |  |
+| created_by | INTEGER | yes | FK -> users.id |
+| created_at | DATETIME | no |  |
+
+Indexes: `ix_training_records_user_id`
+
+### `task_contributions`
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| id | INTEGER | no | PK |
+| component_process_id | INTEGER | no | FK -> component_processes.id |
+| user_id | INTEGER | no | FK -> users.id |
+| share_pct | INTEGER | no |  |
+| role | VARCHAR(60) | no |  |
+| status | VARCHAR(12) | no |  |
+| created_by | INTEGER | yes | FK -> users.id |
+| created_at | DATETIME | no |  |
+
+Indexes: `uq_contrib_active`, `ix_task_contributions_component_process_id`
+
+### `assignment_overrides`
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| id | INTEGER | no | PK |
+| component_process_id | INTEGER | no | FK -> component_processes.id |
+| assignee_id | INTEGER | no | FK -> users.id |
+| manager_id | INTEGER | no | FK -> users.id |
+| assignee_rating | FLOAT | no |  |
+| required_rating | INTEGER | no |  |
+| restricted | BOOLEAN | no |  |
+| reason | TEXT | no |  |
+| created_at | DATETIME | no |  |
+
+Indexes: `ix_assignment_overrides_component_process_id`
+
+Triggers: `xp_transactions` and `skill_assessments` refuse UPDATE and DELETE (same `forbid_mutation()` function as the other ledgers). Partial unique indexes: one open correction per production log; one active contribution per person per task.
+Migration 0009 also inserts one opening-balance XP row per employee with XP (see guide 41). Downgrade drops these tables (back up first).

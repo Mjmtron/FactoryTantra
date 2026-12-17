@@ -220,7 +220,7 @@ Future<void> main(List<String> args) async {
 
   stdout.writeln('--- owner: system health');
   final h = await owner.systemHealth();
-  check('health: ok, migrations up to date, version', h['server']['version'] == '2.1.0' && h['migrations']['up_to_date'] == true && h['database']['connected'] == true, '$h');
+  check('health: ok, migrations up to date, version', asStr(h['server']['version']).startsWith('2.') && h['migrations']['up_to_date'] == true && h['database']['connected'] == true, '$h');
   try {
     await admin.systemHealth();
     check('admin cannot open System Health', false);

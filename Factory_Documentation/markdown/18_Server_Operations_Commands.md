@@ -240,6 +240,8 @@ select name, quantity, reserved_quantity from inventory_items;
 select kind, qty_delta, note, created_at from inventory_transactions order by id desc limit 10;
 select key, value from app_settings;                    -- e.g. auto_assign_enabled
 ```
+Full step-by-step guide (password, inserting, editing, removing, undo): `33_Manual_SQL_Insert_and_Remove_Data`.
+
 **Do not** `UPDATE` or `DELETE` in `inventory_items`, `production_logs`, `inventory_transactions`, `workflow_history` or `xp_awards`; the ledgers are
 protected, and the stock totals are kept consistent by the server. Always take a backup before any manual database work.
 
@@ -282,3 +284,12 @@ See `07_Troubleshooting_Guide` for the complete list.
 |---|---|
 | Health | `http://<server-ip>:8000/health` |
 | Interactive API page | `http://<server-ip>:8000/docs` |
+
+
+## Weekly clean-up (V2.2)
+The server cleans itself once a week (first check 2 minutes after start, then hourly; it runs when a week has passed). On demand:
+```
+python -m scripts.cleanup --dry-run      # only count what would be removed
+python -m scripts.cleanup                # do it (then VACUUM ANALYZE)
+```
+Owner in the app / API: `GET /system/retention` (last run, sizes), `POST /system/retention/run?dry_run=true`. Rules and days are `RETENTION_*` in `.env` (see `32_Cleanup_Messages_and_Removals`).

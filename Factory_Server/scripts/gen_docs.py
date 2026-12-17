@@ -15,7 +15,7 @@ import app.models  # noqa: F401
 from app.main import app
 
 ROUTERS = ["auth", "users", "catalog", "inventory", "sheets", "orders", "production", "employees", "excel", "templates",
-           "insights", "notifications", "dashboard", "files", "imports", "reports", "jobtitles"]
+           "insights", "notifications", "dashboard", "files", "imports", "reports", "jobtitles", "maintenance", "awi", "skills", "performance"]
 
 
 def _perms(route) -> list[str]:

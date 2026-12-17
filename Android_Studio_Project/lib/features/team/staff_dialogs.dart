@@ -14,7 +14,7 @@ Future<bool> showEditEmployeeDialog(BuildContext context, Map<String, dynamic> u
   List<Map<String, dynamic>> titles, depts, roles;
   try {
     titles = asMapList(await app.api.get('/job-titles'));
-    depts = asMapList(await app.api.get('/departments'));
+    depts = asMapList(await app.api.get('/departments', query: {'include_inactive': false}));
     roles = app.can('employees.read') ? asMapList(await app.api.get('/roles')) : <Map<String, dynamic>>[];
   } catch (e) {
     if (context.mounted) toast(context, errText(e), error: true);
@@ -39,7 +39,7 @@ Future<bool> showEditEmployeeDialog(BuildContext context, Map<String, dynamic> u
             Field('Full name', name),
             Field('Username (used to sign in)', user),
             Field('Phone', phone, keyboard: TextInputType.phone),
-            DropdownButtonFormField<int?>(
+            DropdownButtonFormField<int?>(isExpanded: true, 
               initialValue: jt,
               decoration: const InputDecoration(labelText: 'Job title'),
               items: [
@@ -49,7 +49,7 @@ Future<bool> showEditEmployeeDialog(BuildContext context, Map<String, dynamic> u
               onChanged: (v) => set(() => jt = v),
             ),
             const SizedBox(height: 10),
-            DropdownButtonFormField<int?>(
+            DropdownButtonFormField<int?>(isExpanded: true, 
               initialValue: dept,
               decoration: const InputDecoration(labelText: 'Department'),
               items: [
@@ -61,7 +61,7 @@ Future<bool> showEditEmployeeDialog(BuildContext context, Map<String, dynamic> u
             const SizedBox(height: 10),
             Field('Workstation', station),
             if (roles.isNotEmpty && role.isNotEmpty)
-              DropdownButtonFormField<String>(
+              DropdownButtonFormField<String>(isExpanded: true, 
                 initialValue: role,
                 decoration: const InputDecoration(labelText: 'Role (what they may do)'),
                 items: [for (final r in roles) DropdownMenuItem(value: asStr(r['name']), child: Text(asStr(r['name'])))],

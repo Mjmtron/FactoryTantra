@@ -51,3 +51,13 @@ grants for new permissions: `tasks.claim` and `materials.configure` were granted
 ## Migration of supervisors
 Migration `0004` converts every supervisor account to an employee and keeps identity, department, job title, tasks,
 production history and XP. Supervisor-specific permissions were removed everywhere; their tests were rewritten.
+
+
+## XP rules (V2.2)
+* **Owner: no XP, level, rank or streak** (hidden in the app and left out of leaderboards; bonus XP cannot be given to the owner).
+* **Administrator**: earns +5 XP for each task assigned (manual or automatic) and +3 XP for each manual stock update (add, remove, adjust, issue, return, transfer), at most 150 XP per day (`services/xp_awards.py`).
+* **Employee**: production XP as before (pieces, quality, streaks, achievements).
+
+
+## V2.3 permissions
+`production.correct`, `production.verify`, `xp.adjust`, `skills.assess` (admin and owner), `xp.configure` (owner only). Details and meaning: guide 38. Employees never hold them: they can request corrections of their own entries and read their own XP, skills, performance and training without any extra permission.

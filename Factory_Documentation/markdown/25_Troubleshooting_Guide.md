@@ -80,3 +80,26 @@ Use **Import** -> the app first does a dry run and shows the result. Template: `
 
 ## Still stuck
 Collect: the exact message, `storage/logs/server.log` last 50 lines, `alembic current`, and the output of `/health`.
+
+
+## V2.2 notes
+* **Red box "setState() callback argument returned a Future"** (Mark all read, pull to refresh): fixed in the V2.2 app; update the app.
+* **"BOTTOM OVERFLOWED BY n PIXELS" / clipped text on Home or profile**: fixed in V2.2 (content-sized grids, `isExpanded` dropdowns). If you still see one, note the screen and the phone's font-size setting.
+* **Auto-assign says "nobody eligible"**: give the employee the stage as a default task (Team -> employee -> TASK PREFERENCES) or link their job title to it; check they are not On leave and the automatic switch / maximum is not blocking them.
+* **Cannot remove an order**: it is running and has production - cancel it first. **Cannot remove stock**: it is reserved - release the reservation first.
+* **Database or storage growing**: Settings -> System Health shows sizes; `GET /system/retention` shows when the weekly clean-up last ran. Run it now with `python -m scripts.cleanup`.
+
+
+## V2.3 problems
+| Symptom | Cause / fix |
+|---|---|
+| "A correction for this entry is already waiting" | One open correction per entry. Ask a manager to approve or decline it first. |
+| Correction refused (409) "below zero" / "exceed the target" / "arrived from the previous step" | Later work depends on those pieces or the target would be passed. Fix the later entries first, or correct by a smaller amount. |
+| Assignment refused (409) "restricted work" | The process is restricted and the person is below the minimum rating. Send an `override_reason`, assess the person, or lower the requirement. |
+| "Self-claim refused (403) needs skill level N" | Same rule for self-claiming. Ask a manager for an assessment or training. |
+| XP did not change after a correction | External cause class (machine / material / drawing), or a shared-task entry (adjust by hand), or the difference was zero. See the XP movement list in My XP. |
+| XP stays Pending | "New XP waits for quality verification" is on: someone with `production.verify` must call `POST /xp/verify/{log_id}`. |
+| `PUT /xp/config` 422 "weights must add up to 100" | Fix the weights; nothing was saved. Only the owner can change XP settings. |
+| Productivity shows n/a | Not enough timing information (first update on a task, or gap under a minute). It is not counted against anyone. |
+| Recommendation list empty | Ratings need 5+ updates or an assessment before suggestions appear. |
+| Migration 0009 / 0010 fails | Restore the backup, check the PostgreSQL user can create tables and triggers, run `alembic upgrade head` again and send the message. |

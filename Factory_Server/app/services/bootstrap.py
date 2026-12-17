@@ -80,6 +80,19 @@ def seed_defaults(db: Session) -> None:
         if r is not None and "materials.configure" not in {p.code for p in r.permissions}:
             r.permissions = list(r.permissions) + [perms["materials.configure"]]
         db.add(AppSetting(key="grants_v5", value="done"))
+    # v2.3: correction / verification / XP-adjust permissions go to admin once; XP configuration stays owner-only.
+    if not db.get(AppSetting, "grants_v6"):
+        r = db.scalar(select(Role).where(Role.name == "admin"))
+        if r is not None:
+            have = {p.code for p in r.permissions}
+            r.permissions = list(r.permissions) + [perms[c] for c in ("production.correct", "production.verify",
+                                                                      "xp.adjust") if c not in have]
+        db.add(AppSetting(key="grants_v6", value="done"))
+    if not db.get(AppSetting, "grants_v7"):
+        r = db.scalar(select(Role).where(Role.name == "admin"))
+        if r is not None and "skills.assess" not in {p.code for p in r.permissions}:
+            r.permissions = list(r.permissions) + [perms["skills.assess"]]
+        db.add(AppSetting(key="grants_v7", value="done"))
     if not db.scalar(select(Process).limit(1)):
         for i, (n, mach, cons, cx, fin) in enumerate(DEFAULT_PROCESSES, start=1):
             db.add(Process(name=n, default_sequence=i * 10, requires_machine=mach, consumes_material=cons,
@@ -90,7 +103,8 @@ def seed_defaults(db: Session) -> None:
         if n not in have:
             db.add(InventoryCategory(name=n, tracks_sheets=sheets))
     have = {a.code for a in db.scalars(select(Achievement))}
-    for code, title, desc, xp in DEFAULT_ACHIEVEMENTS:
+    from app.services.performance import ACHIEVEMENTS as AWI_ACHIEVEMENTS
+    for code, title, desc, xp in list(DEFAULT_ACHIEVEMENTS) + list(AWI_ACHIEVEMENTS):
         if code not in have:
             db.add(Achievement(code=code, title=title, description=desc, xp_reward=xp))
     db.flush()

@@ -75,7 +75,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
             padding: const EdgeInsets.all(12),
             child: Column(
               children: [
-                DropdownButtonFormField<String>(
+                DropdownButtonFormField<String>(isExpanded: true, 
                   initialValue: _kind,
                   decoration: const InputDecoration(labelText: 'Report'),
                   items: [for (final e in _titles.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],

@@ -73,6 +73,9 @@ def find_or_create_item(db: Session, m: Material, thickness, l, w, location: str
             InventoryItem.length_mm == l, InventoryItem.width_mm == w, InventoryItem.storage_location == location))
     it = lookup()
     if it:
+        if it.is_archived:                 # re-adding a removed sheet spec brings the old row back (history intact)
+            it.is_archived = False
+            it.archived_at = None
         return it
     try:
         with db.begin_nested():
@@ -138,7 +141,7 @@ def grouped(db: Session, material: str | None = None, material_id: int | None = 
     cat = sheets_category(db)
     sizes = list(db.scalars(select(SheetSize)))
     damaged = damaged_by_item(db)
-    q = select(InventoryItem).where(InventoryItem.category_id == cat.id)
+    q = select(InventoryItem).where(InventoryItem.category_id == cat.id, InventoryItem.is_archived.is_(False))
     if material_id:
         q = q.where(InventoryItem.material_id == material_id)
     if thickness_mm is not None:

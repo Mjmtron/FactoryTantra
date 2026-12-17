@@ -45,6 +45,11 @@ _IN = ("add", "transfer_in", "purchase", "receipt", "return", "adjust_in")      
 _OUT = ("remove", "damage", "scrap", "transfer_out", "issue", "adjust_out")          # stock goes down (free stock)
 
 
+# Which postings count as "an administrator updated stock" (production consumption / reservations do not)
+_XP_REF_TYPES = ("manual", "receipt", "department_issue", "department_return", "adjustment", "transfer")
+_XP_KINDS = ("add", "remove", "purchase", "receipt", "return", "issue", "adjust_in", "adjust_out", "damage", "transfer_out")
+
+
 def post_transaction(db: Session, item_id: int, kind: str, qty=0, weight=None, user: User | None = None,
                      ref_type: str = "manual", ref_id: int | None = None, note: str = "",
                      client_op_id: str | None = None, from_reservation: bool = False,
@@ -65,6 +70,8 @@ def post_transaction(db: Session, item_id: int, kind: str, qty=0, weight=None, u
     item = db.scalar(select(InventoryItem).where(InventoryItem.id == item_id).with_for_update(of=InventoryItem))
     if not item:
         raise HTTPException(404, "Inventory item not found")
+    if item.is_archived and ref_type != "stock_removal" and kind in _IN:
+        raise HTTPException(409, "This stock item was removed. Add it again to bring it back.")
 
     w = q(weight) if weight is not None else q(qty * _avg_unit_weight(item)) if kind not in _IN else \
         q(qty * sheet_weight_kg(item))
@@ -122,6 +129,9 @@ def post_transaction(db: Session, item_id: int, kind: str, qty=0, weight=None, u
 
     emit(db, "inventory.changed", {"item_id": item.id, "quantity": item.quantity,
                                    "reserved": item.reserved_quantity, "kind": kind}, permission="inventory.read")
+    if user is not None and ref_type in _XP_REF_TYPES and kind in _XP_KINDS:  # administrators earn XP for stock work
+        from app.services.xp_awards import award_admin_activity
+        award_admin_activity(db, user, "stock", f"{kind} {qty} x {item.name}")
     if item.min_stock > 0 and (item.quantity - item.reserved_quantity) <= item.min_stock:
         prev_avail = (item.quantity - dq) - (item.reserved_quantity - dr)
         if prev_avail > item.min_stock:  # only on the downward crossing, not on every movement
@@ -146,6 +156,9 @@ def transfer(db: Session, item_id: int, to_location: str, qty, user: User, note:
         InventoryItem.length_mm.is_(src.length_mm) if src.length_mm is None else InventoryItem.length_mm == src.length_mm,
         InventoryItem.width_mm.is_(src.width_mm) if src.width_mm is None else InventoryItem.width_mm == src.width_mm,
         InventoryItem.storage_location == to_location))
+    if dest is not None and dest.is_archived:
+        dest.is_archived = False            # transferring into a removed row of the same spec brings it back
+        dest.archived_at = None
     if not dest:
         dest = InventoryItem(category_id=src.category_id, name=src.name, material_id=src.material_id,
                              thickness_mm=src.thickness_mm, length_mm=src.length_mm, width_mm=src.width_mm,

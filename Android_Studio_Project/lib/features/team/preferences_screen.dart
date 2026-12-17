@@ -92,7 +92,7 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
 
   Widget _picker(String label, int? value, ValueChanged<int?> onChanged) => Padding(
     padding: const EdgeInsets.only(bottom: 12),
-    child: DropdownButtonFormField<int?>(
+    child: DropdownButtonFormField<int?>(isExpanded: true, 
       value: value,
       decoration: InputDecoration(labelText: label),
       items: [

@@ -2,7 +2,7 @@
 from datetime import datetime
 from decimal import Decimal
 from sqlalchemy import (Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, Numeric, String, Text,
-                        UniqueConstraint, func)
+                        UniqueConstraint, func, text)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.db import Base
 from app.models.base import TimestampMixin
@@ -76,6 +76,8 @@ class InventoryItem(Base, TimestampMixin):
     unit: Mapped[str] = mapped_column(String(20), default="sheet")
     storage_location: Mapped[str] = mapped_column(String(100), default="")
     min_stock: Mapped[Decimal] = mapped_column(Numeric(14, 3), default=0)
+    is_archived: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))  # v2.2 removed from stock lists
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     category: Mapped[InventoryCategory] = relationship(lazy="joined")
     material: Mapped[Material] = relationship(lazy="joined")
 

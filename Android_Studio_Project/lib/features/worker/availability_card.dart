@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../core/util/json_util.dart';
 import '../../core/v21/v21_api.dart';
 import '../../state/app_state.dart';
+import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
 
 const _labels = {
@@ -64,7 +65,12 @@ class _AvailabilityCardState extends State<AvailabilityCard> {
               spacing: 8,
               children: [
                 for (final e in _labels.entries)
-                  ChoiceChip(label: Text(e.value), selected: cur == e.key, onSelected: _busy ? null : (_) => _set(e.key)),
+                  ChoiceChip(label: Text(e.value), selected: cur == e.key, onSelected: _busy ? null : (_) => _set(cur == 'working' && e.key == 'working' ? 'available' : e.key)),
+                const SizedBox(width: double.infinity),
+                const Text(
+                  'Tap Working again to clear it. It also clears by itself when your last task is finished.',
+                  style: TextStyle(color: Palette.muted, fontSize: 11),
+                ),
               ],
             ),
     );

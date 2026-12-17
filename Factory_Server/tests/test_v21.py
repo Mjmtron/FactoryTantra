@@ -186,7 +186,7 @@ def test_auto_assign_skips_leave_cap_and_optout(client, H):
     assert "on leave" in res["unassignable"][0]["reason"] and "automatic assignment is off" in res["unassignable"][0]["reason"]
 
 
-def test_preference_breaks_near_ties_but_never_grants_eligibility(client, H):
+def test_preference_breaks_near_ties_and_default_tasks_grant_eligibility(client, H):
     F = setup_factory(client, H, n_components=1, qty=5, sheets=10)
     assert client.patch(f"/orders/{F['order']['id']}", headers=H["admin"], json={"priority": 3}).status_code == 200  # fixture order is urgent
     P = procs(client, H)
@@ -198,12 +198,13 @@ def test_preference_breaks_near_ties_but_never_grants_eligibility(client, H):
     client.put(f"/users/{keen}/preferences", headers=H["admin"], json={"primary_process_id": P["Designing"]["id"]})
     res = client.post("/tasks/auto-assign", headers=H["admin"], json={"process_id": P["Designing"]["id"], "dry_run": True}).json()
     assert res["assigned"][0]["assignee_id"] == keen and res["assigned"][0]["preference"] == "primary"
-    # a preference for a stage the employee is NOT eligible for does not make them eligible
+    # v2.2: an administrator-set DEFAULT TASK makes the employee eligible for that stage even without the job title
     outsider, oh = employee(client, H, "outsider", title(client, H, "Cutter", ["Laser Cutting"]))
+    assert client.post(f"/tasks/{first_task(client, H, F)}/claim", headers=oh).status_code == 403   # not yet
     client.put(f"/users/{outsider}/preferences", headers=H["admin"], json={"primary_process_id": P["Designing"]["id"]})
-    assert client.post(f"/tasks/{first_task(client, H, F)}/claim", headers=oh).status_code == 403
     again = client.post("/tasks/auto-assign", headers=H["admin"], json={"process_id": P["Designing"]["id"], "dry_run": True}).json()
-    assert again["assigned"][0]["assignee_id"] != outsider
+    assert again["assigned"][0]["assignee_id"] == outsider          # primary preference wins the ranking
+    assert client.post(f"/tasks/{first_task(client, H, F)}/claim", headers=oh).status_code == 200
 
 
 def test_urgent_tasks_ignore_preference(client, H):

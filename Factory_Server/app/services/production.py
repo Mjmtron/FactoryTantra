@@ -21,7 +21,9 @@ from app.services.settings import require_machine_enabled
 from app.services.events import emit
 from app.services.notify import notify_permission, notify_users
 from app.services.workflow import dependency_state, enabled_steps
-from app.services.xp import level_for_xp, xp_for_update
+from app.services.xp import level_for_xp
+from app.services import xp_ledger
+from app.services import anomaly, skills
 
 REJECTION_MODES = ("subtract", "remake")
 
@@ -87,7 +89,7 @@ def recompute_component(db: Session, comp: Component):
 def recompute_order_status(db: Session, order: Order):
     comps = db.scalars(select(Component).join(Suborder).where(Suborder.order_id == order.id,
                                                               Component.lifecycle != "cancelled")).unique().all()
-    if order.status == "cancelled" or not comps:
+    if order.status in ("cancelled", "removed") or not comps:
         return
     all_done = all(c.completed_qty >= c.required_qty - c.written_off_qty for c in comps)
     started = any(s.started_at for c in comps for s in c.steps)
@@ -120,12 +122,15 @@ def assign_unchecked(db: Session, step: ComponentProcess, assignee_id: int | Non
     if changed and assignee_id:
         notify_users(db, [assignee_id], "task_assigned", "New task assigned",
                      f"{step.process.name}: {step.component.name}", {"step_id": step.id})
+        from app.services.xp_awards import award_admin_activity  # administrators earn XP for assigning work
+        award_admin_activity(db, user, "assign", f"{step.process.name} / {step.component.name}")
     emit(db, "task.changed", {"step_id": step.id, "status": step.status}, permission="orders.read")
     db.flush()  # persist now: callers such as create_component call db.refresh(), which would discard unflushed changes
     return step
 
 
-def assign_step(db: Session, step_id: int, assignee_id: int | None, machine_id: int | None, user: User):
+def assign_step(db: Session, step_id: int, assignee_id: int | None, machine_id: int | None, user: User,
+                override_reason: str | None = None):
     step = get_step_locked(db, step_id)
     if not (has(user, "tasks.assign") and in_scope(db, user, step)):
         raise HTTPException(403, "You may not assign tasks for this process/department")
@@ -135,7 +140,10 @@ def assign_step(db: Session, step_id: int, assignee_id: int | None, machine_id: 
             raise HTTPException(422, "Assignee not found or inactive")
     if machine_id is not None and not db.get(Machine, machine_id):
         raise HTTPException(422, "Machine not found")
-    return assign_unchecked(db, step, assignee_id, machine_id, user)
+    warning = skills.check_assignment(db, step, assignee, user, override_reason) if assignee_id is not None else None
+    result = assign_unchecked(db, step, assignee_id, machine_id, user)
+    result.skill_check = warning      # transient attribute read by the API layer
+    return result
 
 
 def start_step(db: Session, step_id: int, user: User):
@@ -202,9 +210,26 @@ def mark_completed(db: Session, step_id: int, user: User):
     return step
 
 
+def _clear_working(db: Session, step: ComponentProcess):
+    """v2.2: 'Working' is removed automatically once the employee has no unfinished task left."""
+    from app.services.assignment import open_task_counts
+    uid = step.assigned_user_id
+    if not uid:
+        return
+    emp = db.scalar(select(Employee).where(Employee.user_id == uid))
+    if emp is None or emp.availability != "working":
+        return
+    db.flush()
+    if open_task_counts(db).get(uid, 0) == 0:
+        emp.availability = "available"
+        emit(db, "employee.availability", {"user_id": uid, "availability": "available"}, permission="employees.read")
+        emit(db, "profile.changed", {"user_id": uid}, users=[uid])
+
+
 def _after_status_change(db: Session, step: ComponentProcess, user: User):
     if step.status == "completed":
         step.completed_at = step.completed_at or _now()
+        _clear_working(db, step)
         comp = step.component
         notify_permission(db, "tasks.assign", "task_completed", f"{step.process.name} completed",
                           f"{comp.name} (drawing {comp.drawing_number})", {"step_id": step.id})
@@ -290,7 +315,9 @@ def update_progress(db: Session, step_id: int, user: User, completed: int = 0, r
     # --- XP (derived data only; never alters production quantities) -----------------------------
     comp = step.component
     on_time = comp.delivery_date is None or date.today() <= comp.delivery_date
-    xp = xp_for_update(max(completed, 0), rejected, step.process.complexity, on_time)
+    shares = skills.contribution_shares(db, step.id)         # manager-set split of a shared task (usually empty)
+    xp, xp_details, xp_pending = xp_ledger.compute_for_update(db, user, step, completed, rejected, rework, on_time,
+                                                              team=1.0 if len(shares) > 1 else None)
     log = ProductionLog(component_process_id=step.id, user_id=user.id, machine_id=mid, completed_delta=completed,
                         rejected_delta=rejected, rework_delta=rework, rejection_mode=rejection_mode if rejected else "",
                         status_after=step.status, xp_awarded=xp, note=note,
@@ -298,7 +325,11 @@ def update_progress(db: Session, step_id: int, user: User, completed: int = 0, r
                         client_op_id=client_op_id)
     db.add(log)
     db.flush()
-    _award(db, user, xp, max(completed, 0))
+    xp_ledger.record_award(db, user, log.id, xp, xp_details, xp_pending, split=shares or None)
+    for uid in ([u for u, _ in shares] or [user.id]):                       # skill profile feed (never from XP)
+        skills.record_production(db, uid, step.process_id, step.process.complexity, max(completed, 0), rejected, rework)
+    _award(db, user, max(completed, 0))
+    anomaly.check_update(db, log, step.effective_required)                  # record-only flags, never blocks
 
     recompute_component(db, comp)
     recompute_order_status(db, comp.suborder.order)
@@ -336,17 +367,15 @@ def _consume_material(db: Session, step: ComponentProcess, user: User, good: int
             r.status = "consumed"
 
 
-def _award(db: Session, user: User, xp: int, pieces: int):
+def _award(db: Session, user: User, pieces: int):
     emp = db.scalar(select(Employee).where(Employee.user_id == user.id))
-    if not emp:
+    if not emp or user.role.name == "owner":   # the owner never earns XP, streaks or achievements
         return
     today = date.today()
     last = emp.last_active_date.date() if emp.last_active_date else None
     if last != today:
         emp.streak_days = emp.streak_days + 1 if last and (today - last).days == 1 else 1
         emp.last_active_date = _now()
-    emp.xp += xp
-    emp.level = level_for_xp(emp.xp)
     total_pieces = db.scalar(select(func.coalesce(func.sum(ProductionLog.completed_delta), 0))
                              .where(ProductionLog.user_id == user.id)) or 0
     earned = []
@@ -361,8 +390,8 @@ def _award(db: Session, user: User, xp: int, pieces: int):
         if ach and not db.scalar(select(UserAchievement).where(UserAchievement.user_id == user.id,
                                                               UserAchievement.achievement_id == ach.id)):
             db.add(UserAchievement(user_id=user.id, achievement_id=ach.id))
-            emp.xp += ach.xp_reward
-            emp.level = level_for_xp(emp.xp)
+            xp_ledger.post_external(db, user.id, "bonus", ach.xp_reward, f"Achievement: {ach.title}",
+                                    key=f"ach:{user.id}:{ach.code}")
             notify_users(db, [user.id], "achievement", f"Achievement unlocked: {ach.title}", ach.description)
 
 

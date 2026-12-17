@@ -39,3 +39,7 @@
 - The audit log can be viewed only through the database/API (`audit.read` permission has no app screen yet).
 - Uploaded files are not virus-scanned.
 - `ALLOWED_UPLOAD_EXT` includes `.dxf/.dwg`, which are not content-checked.
+
+
+## V2.3
+New permissions are least-privilege: `xp.configure` is owner-only; employees cannot change their own XP, skills or flags. `xp_transactions` and `skill_assessments` cannot be edited or deleted even by the application (database triggers). Employee performance, skills, XP and training are visible to the employee and to holders of `reports.read` / `skills.assess` / `production.correct` only. Every XP configuration change, adjustment, assessment, correction decision, override and achievement award is written to the audit log.

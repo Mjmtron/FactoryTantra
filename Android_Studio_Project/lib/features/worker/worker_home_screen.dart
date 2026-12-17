@@ -139,9 +139,12 @@ class _Hero extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(asStr(stats['name']), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                    Text(asStr(stats['name']),
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
                     Text(
                       '${asStr(stats['department'], 'No department')}  |  ${asStr(stats['workstation'], 'No workstation')}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(color: Palette.muted, fontSize: 12),
                     ),
                   ],
@@ -166,7 +169,10 @@ class _Hero extends StatelessWidget {
                 style: const TextStyle(color: Palette.amber, fontWeight: FontWeight.w900),
               ),
               const Spacer(),
-              Text('$toNext to level ${level + 1}', style: const TextStyle(color: Palette.muted, fontSize: 12)),
+              Flexible(
+                child: Text('$toNext to level ${level + 1}',
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Palette.muted, fontSize: 12)),
+              ),
             ],
           ),
           const SizedBox(height: 6),

@@ -11,7 +11,7 @@
 - Failed offline entries cannot be retried automatically; they are kept as Failed with the server's reason.
 - Reservation estimates sheets at 75% nesting yield, not real nesting.
 - Order dashboard "material shortage" uses that estimate.
-- Auto-assign does not model shifts, leave calendars or skill levels beyond job title / department.
+- Auto-assign does not model shifts or leave calendars. (V2.3 adds skill requirements per process.)
 - Excel: one order per file; `.xls` supported through `xlrd` (tested with a generated file only); first sheet of a workbook is read.
 - Component revision history is not protected by database triggers (only the four ledgers are); it is written only by the application.
 - Cancelling a component that already has production is allowed (production history is kept; unstarted steps are cancelled).
@@ -22,3 +22,23 @@
 2. Set `std_minutes_per_piece` per process; link job titles to stages; try Excel revision round-trips on real files.
 3. Build the missing screens above; add attendance / shifts if wanted.
 4. HTTPS (Caddy) and WireGuard; nightly off-machine backup copy.
+
+
+## V2.2 notes
+* Messages sent before V2.2 cannot be edited or unsent (they carry no message id); new messages can.
+* The weekly clean-up deletes audit rows older than 90 days by default (change `RETENTION_AUDIT_DAYS`, 0 = keep forever). Production, stock and workflow history are never deleted.
+* Removing an order that has production history archives it instead of erasing it (the history is immutable by design).
+* The Flutter changes of V2.2 were not compiled in the build environment (see `26_Testing_Report`).
+
+
+## V2.3 limitations (honest list)
+- **App screens not built** for: recording training, setting shared-task contributions, setting skill requirements, XP adjustments, manual badges, verifying pending XP (all available through the API; see guide 38). The new screens are syntax-checked only, not compiled (the Dart core under them is type-checked and was run live).
+- **Corrections** do not reverse material / stock consumption (flagged `material_adjustment_needed`); corrections of shared-task entries change quantities but not XP (use `/xp/adjust`).
+- **Duplicate entries** typed by hand are flagged, not blocked (offline retries are blocked by `client_op_id` as before).
+- **Productivity** is approximate: elapsed time between a person's updates on a task, capped at 4 hours, minus machine downtime. Batches entered late look slower. Unmeasurable = neutral.
+- **Skill rating** is not re-fed by corrections; there is no screen to retire or reset a rating.
+- **Not measured at all:** attendance, safety compliance, material shortages (the dashboard says so).
+- **Complexity** is the existing 1-10 number on each process (not per-job); the engine caps it at `max_complexity` (default 5).
+- Machine downtime records have no reason category; the "machine failure" class exists only on corrections.
+- Employee department change: ratings follow the person (they are per employee and process, not per department); no department-specific history view.
+- Windows scripts, Docker, APK build and real phones were not tested (as in V2.2).

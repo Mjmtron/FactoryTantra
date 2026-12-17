@@ -61,6 +61,8 @@ def patch_job_title(tid: int, body: JobTitlePatch, db: Session = Depends(get_db,
     for k, v in d.items():
         setattr(t, k, v.strip() if k == "name" else v)
     audit(db, u, "jobtitle.update", "job_title", t.id, body.model_dump(exclude_unset=True))
+    from app.services.assignment import maybe_assign_pending
+    maybe_assign_pending(db, u)
     return _out(db, t)
 
 

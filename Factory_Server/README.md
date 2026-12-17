@@ -20,6 +20,8 @@ Windows: `scripts\install.ps1` (see the Server Setup Guide; not executed by the 
 | Demo data (optional) | `python -m seed.sample_data` (password `Demo@12345`) | same |
 | Regenerate API/ER docs | `python -m scripts.gen_docs docs/generated` | same |
 
+V2.3 (Adaptive Workforce Intelligence): see `CHANGELOG_V2.3.md` and guides 34-41. Upgrade from V2.2: back up, replace files, restart (migrations 0009-0010 run automatically).
+
 API docs once running: `http://<server>:8000/docs`. Full manuals are in `Factory_Documentation.zip`.
 
 ## Layout
@@ -54,6 +56,9 @@ Install Python 3.10+ (3.12 recommended) and PostgreSQL, then:
 
 The first start installs the packages, creates `.env`, the database user and the database (asks for the PostgreSQL administrator password once), applies the migrations,
 asks you to create the owner account and starts the server. `python run_server.py --check` only diagnoses. Run the tests with `pip install -r requirements-dev.txt` then `python -m pytest -q`.
+
+## V2.2 (see CHANGELOG_V2.2.md)
+Message delete / edit / unsend; remove orders, departments, machines and stock; default tasks drive auto-assignment; no XP for the owner, XP for admin work; weekly database clean-up. After updating: back up, `alembic upgrade head`, restart.
 
 ## V2.1 (see CHANGELOG_V2.1.md and the documentation ZIP)
 Three roles (owner / admin / employee); employee preferences, availability and self-claiming of tasks; sheet inventory by material, grade, thickness and size with

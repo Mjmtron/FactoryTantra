@@ -38,3 +38,10 @@ server. **DWG / DXF cannot be previewed**: upload a PDF export (the DWG stays do
 ## Rework
 `GET /rework` lists rejected / rework quantities per task with the last reason and the responsible employee. A rework quantity is closed
 by recording a negative rework entry.
+
+
+## Removing an order (V2.2)
+Order screen -> menu (three dots) -> **Remove order** (owner and administrators). Completed and cancelled orders can always be removed; a running order that already has production recorded must be
+cancelled first (so live work is never removed by accident); an order entered by mistake with no production can be removed at once. If nothing in the database refers to it the order is erased and its number
+can be typed again; otherwise it is archived: hidden from every list, dashboard, report and employee task list, the number is released, and it is listed under the status filter **removed** where
+**Restore order** brings it back (refused if the number has been reused). Reserved material is released first. The production history of an archived order is never deleted.

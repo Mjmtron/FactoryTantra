@@ -143,3 +143,7 @@ Stop it, back up (`python -m scripts.backup`), replace the code, `pip install -r
 - **Verification status:** the Linux installer was verified at V1 on a clean directory; it was **not re-run for V2.1**. The server itself was
   tested from a fresh extraction of the ZIP (163 tests). Windows `.ps1` scripts and Docker Compose have never been run.
 - Also set realistic `std_minutes_per_piece` per process after installing (used for workload ranking and the bottleneck report).
+
+
+## V2.3
+Installation is unchanged (Python 3.12, PostgreSQL 16, `start_server.bat` / `./start_server.sh`; Windows steps are in section 0 of this guide). No new Python packages and no new services. For an existing installation follow guide 41. Windows scripts were not run in the build environment.

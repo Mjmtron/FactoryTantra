@@ -121,6 +121,8 @@ def list_orders(company_id: int | None = None, status: str | None = None, search
         q = q.where(Order.company_id == company_id)
     if status:
         q = q.where(Order.status == status)
+    else:
+        q = q.where(Order.status != "removed")      # removed (archived) orders only show with status=removed
     if search:
         q = q.where(Order.order_number.ilike(f"%{search}%"))
     return [order_out(db, o) for o in db.scalars(q.limit(min(limit, 500)).offset(offset)).unique()]
@@ -158,6 +160,19 @@ def patch_order(oid: int, body: OrderPatch, db: Session = Depends(get_db, scope=
         notify_delivery_changed(db, o, old_date)
     emit(db, "order.updated", {"order_id": o.id}, permission="orders.read")
     return order_out(db, o, detail=True)
+
+
+@router.delete("/orders/{oid}")
+def remove_order_api(oid: int, reason: str = "", db: Session = Depends(get_db, scope="function"), u: User = Depends(require("orders.write"))):
+    """Remove a completed, cancelled or wrongly entered order (see services/removal.py for exactly what happens)."""
+    from app.services.removal import remove_order
+    return remove_order(db, _get(db, Order, oid, "Order"), u, reason.strip())
+
+
+@router.post("/orders/{oid}/restore")
+def restore_order_api(oid: int, db: Session = Depends(get_db, scope="function"), u: User = Depends(require("orders.write"))):
+    from app.services.removal import restore_order
+    return order_out(db, restore_order(db, _get(db, Order, oid, "Order"), u))
 
 
 @router.post("/orders/{oid}/suborders", status_code=201)

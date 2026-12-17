@@ -117,7 +117,7 @@ class _ProfileBodyState extends State<_ProfileBody> {
                 icon: const Icon(Icons.tune),
                 label: const Text('TASK PREFERENCES'),
               ),
-            if (app.can('employees.award'))
+            if (app.can('employees.award') && asStr(u['role']) != 'owner')
               FilledButton.tonalIcon(onPressed: active ? () => showAwardXpDialog(context, u) : null, icon: const Icon(Icons.military_tech), label: const Text('BONUS XP')),
             if (app.can('employees.write'))
               OutlinedButton.icon(onPressed: () => showResetPasswordDialog(context, u), icon: const Icon(Icons.lock_reset), label: const Text('PASSWORD')),
@@ -136,22 +136,26 @@ class _ProfileBodyState extends State<_ProfileBody> {
           ]),
         ),
       ],
+      if (g['xp_enabled'] != false) ...[
       const SizedBox(height: 12),
       SectionCard(
         title: 'Level and XP',
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             Text('$xp XP', style: const TextStyle(color: Palette.amber, fontWeight: FontWeight.w900, fontSize: 20)),
-            const Spacer(),
-            Text('$toNext to level ${level + 1}', style: const TextStyle(color: Palette.muted, fontSize: 12)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text('$toNext to level ${level + 1}',
+                  textAlign: TextAlign.end, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Palette.muted, fontSize: 12)),
+            ),
           ]),
           const SizedBox(height: 6),
           GameBar(value: span == 0 ? 0 : (span - toNext) / span, color: Palette.amber),
           const SizedBox(height: 12),
-          Row(children: [
-            Expanded(child: StatTile(label: 'Rank', value: '#${asInt(g['rank'], 1)} of ${asInt(g['team_size'], 1)}', color: Palette.teal, icon: Icons.leaderboard)),
-            const SizedBox(width: 10),
-            Expanded(child: StatTile(label: 'Streak', value: '${asInt(g['streak_days'])} d', color: Palette.orange, icon: Icons.local_fire_department)),
+          StatGrid(children: [
+            StatTile(label: 'Rank', value: '#${asInt(g['rank'], 1)} of ${asInt(g['team_size'], 1)}', color: Palette.teal, icon: Icons.leaderboard),
+            StatTile(label: 'Streak', value: '${asInt(g['streak_days'])} d', color: Palette.orange, icon: Icons.local_fire_department),
           ]),
           if (ach.isNotEmpty) ...[
             const SizedBox(height: 12),
@@ -161,6 +165,7 @@ class _ProfileBodyState extends State<_ProfileBody> {
           ],
         ]),
       ),
+      ],
       const SizedBox(height: 12),
       SectionCard(
         title: 'Performance',
@@ -176,14 +181,7 @@ class _ProfileBodyState extends State<_ProfileBody> {
             onSelectionChanged: (v) => setState(() => _period = v.first),
           ),
           const SizedBox(height: 12),
-          GridView.count(
-            crossAxisCount: 2,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: 10,
-            crossAxisSpacing: 10,
-            childAspectRatio: 2.2,
-            children: [
+          StatGrid(children: [
               StatTile(label: 'Pieces completed', value: '${asInt(cur['pieces'])}', color: Palette.green, icon: Icons.check_circle_outline),
               StatTile(label: 'Rejected', value: '${asInt(cur['rejected'])}', color: asInt(cur['rejected']) > 0 ? Palette.red : Palette.muted, icon: Icons.cancel_outlined),
               StatTile(label: 'Quality', value: cur['quality_pct'] == null ? '-' : '${asNum(cur['quality_pct'])}%', color: Palette.teal, icon: Icons.verified_outlined),

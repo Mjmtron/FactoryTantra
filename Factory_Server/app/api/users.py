@@ -58,6 +58,9 @@ def create_user(body: UserCreate, db: Session = Depends(get_db, scope="function"
     db.add(u)
     db.flush()
     audit(db, actor, "user.create", "user", u.id, {"role": role.name})
+    if body.job_title_id or body.department_id:
+        from app.services.assignment import maybe_assign_pending
+        maybe_assign_pending(db, actor)       # a new employee can pick up work that was waiting for their skill
     return user_out(u)
 
 
@@ -99,6 +102,9 @@ def update_user(uid: int, body: UserUpdate, db: Session = Depends(get_db, scope=
     db.refresh(u)
     if u.employee:
         db.refresh(u.employee)
+    if "job_title_id" in d or "department_id" in d:
+        from app.services.assignment import maybe_assign_pending
+        maybe_assign_pending(db, actor)
     return user_out(u)
 
 
@@ -189,8 +195,9 @@ def set_role_permissions(rid: int, body: RolePermsIn, db: Session = Depends(get_
 
 # ---- departments ---------------------------------------------------------------------------------
 @router.get("/departments")
-def list_departments(db: Session = Depends(get_db, scope="function"), _=Depends(current_user)):
-    return [{"id": d.id, "name": d.name, "is_active": d.is_active} for d in db.scalars(select(Department).order_by(Department.name))]
+def list_departments(include_inactive: bool = True, db: Session = Depends(get_db, scope="function"), _=Depends(current_user)):
+    return [{"id": d.id, "name": d.name, "is_active": d.is_active} for d in db.scalars(select(Department).order_by(Department.name))
+            if d.is_active or include_inactive]
 
 
 @router.post("/departments", status_code=201)
@@ -226,6 +233,16 @@ def update_department(did: int, body: dict, db: Session = Depends(get_db, scope=
         d.is_active = body["is_active"]
     audit(db, actor, "department.update", "department", d.id, {k: body[k] for k in ("name", "is_active") if k in body})
     return {"id": d.id, "name": d.name, "is_active": d.is_active}
+
+
+@router.delete("/departments/{did}")
+def delete_department_api(did: int, db: Session = Depends(get_db, scope="function"), actor: User = Depends(require("employees.write"))):
+    """Remove a department (owner and admin). Its employees and machines are kept, just detached from it."""
+    from app.services.removal import delete_department
+    d = db.get(Department, did)
+    if not d:
+        raise HTTPException(404, "Department not found")
+    return delete_department(db, d, actor)
 
 
 @router.delete("/users/{uid}", status_code=204)
@@ -267,11 +284,13 @@ def award_xp(uid: int, body: AwardIn, db: Session = Depends(get_db, scope="funct
     u = db.get(User, uid)
     if not u or not u.is_active:
         raise HTTPException(404, "Active user not found")
+    if u.role.name == "owner":
+        raise HTTPException(409, "The owner does not earn XP")
     if not u.employee:
         raise HTTPException(409, "This account has no employee profile")
     db.add(XpAward(user_id=u.id, amount=body.xp, reason=body.reason, awarded_by=actor.id))
-    u.employee.xp += body.xp
-    u.employee.level = level_for_xp(u.employee.xp)
+    from app.services.xp_ledger import post_external
+    post_external(db, u.id, "bonus", body.xp, body.reason, actor=actor)
     audit(db, actor, "xp.award", "user", u.id, {"xp": body.xp, "reason": body.reason})
     notify_users(db, [u.id], "bonus_xp", f"+{body.xp} bonus XP", f"{actor.full_name}: {body.reason}", {"xp": body.xp})
     emit(db, "profile.changed", {"user_id": u.id}, users=[u.id])
@@ -335,16 +354,20 @@ def worker_profile(uid: int, db: Session = Depends(get_db, scope="function"), ac
     sessions = db.scalars(select(UserSession).where(UserSession.user_id == uid).order_by(UserSession.id.desc()).limit(5)).all()
     ach = db.execute(select(Achievement.title, Achievement.description, UserAchievement.earned_at)
                      .join(UserAchievement, UserAchievement.achievement_id == Achievement.id).where(UserAchievement.user_id == uid)).all()
-    xp = e.xp if e else 0
+    xp_on = u.role.name != "owner"          # the owner has no XP, level, rank or streak
+    xp = (e.xp if e else 0) if xp_on else 0
     rank = 1 + (db.scalar(select(func.count()).select_from(Employee).join(User, User.id == Employee.user_id)
-                          .where(User.is_active.is_(True), Employee.xp > xp)) or 0)
-    team = db.scalar(select(func.count()).select_from(Employee).join(User, User.id == Employee.user_id).where(User.is_active.is_(True)))
+                          .join(Role, Role.id == User.role_id)
+                          .where(User.is_active.is_(True), Role.name != "owner", Employee.xp > xp)) or 0)
+    team = db.scalar(select(func.count()).select_from(Employee).join(User, User.id == Employee.user_id)
+                     .join(Role, Role.id == User.role_id).where(User.is_active.is_(True), Role.name != "owner"))
     last_active = db.scalar(select(func.max(ProductionLog.created_at)).where(ProductionLog.user_id == uid))
     return {
         "user": user_out_full(u),
         "created_at": u.created_at, "must_change_password": u.must_change_password,
-        "gamification": {"xp": xp, "level": e.level if e else 1, "xp_to_next_level": xp_to_next_level(xp), "streak_days": e.streak_days if e else 0,
-                         "rank": rank, "team_size": team, "achievements": [{"title": t, "description": d, "earned_at": at} for t, d, at in ach]},
+        "gamification": {"xp_enabled": xp_on, "xp": xp, "level": (e.level if e else 1) if xp_on else 1, "xp_to_next_level": xp_to_next_level(xp) if xp_on else 0,
+                         "streak_days": (e.streak_days if e else 0) if xp_on else 0,
+                         "rank": rank if xp_on else None, "team_size": team, "achievements": [{"title": t, "description": d, "earned_at": at} for t, d, at in ach]},
         "stats": stats, "active_days": int(active_days),
         "avg_pieces_per_active_day": round(stats["all"]["pieces"] / active_days, 1) if active_days else 0,
         "daily": daily,

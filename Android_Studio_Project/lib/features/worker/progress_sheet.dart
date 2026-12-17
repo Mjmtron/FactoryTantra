@@ -207,7 +207,7 @@ class _ProgressSheetState extends State<_ProgressSheet> {
             if (t.requiresMachine)
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
-                child: DropdownButtonFormField<int>(
+                child: DropdownButtonFormField<int>(isExpanded: true, 
                   value: _machines.any((m) => asInt(m['id']) == _machineId) ? _machineId : null,
                   decoration: InputDecoration(labelText: _spec.field('machine')!.displayLabel, errorText: _errors['machine']),
                   items: [for (final m in _machines) DropdownMenuItem(value: asInt(m['id']), child: Text(asStr(m['name'])))],

@@ -198,11 +198,14 @@ class _ItemDialog extends StatelessWidget {
     final app = context.read<AppState>();
     Widget line(String k, String v) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Row(children: [Expanded(child: Text(k, style: const TextStyle(color: Palette.muted))), Text(v)]),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(flex: 2, child: Text(k, style: const TextStyle(color: Palette.muted))),
+        Expanded(flex: 3, child: Text(v, textAlign: TextAlign.end)),
+      ]),
     );
     return AlertDialog(
       title: Text('${asStr(item['material'])}  ${_n(item['thickness_mm'])} mm'),
-      content: Column(mainAxisSize: MainAxisSize.min, children: [
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
         line('Sheet size', '${asStr(item['size_name'])}  (${_n(item['length_mm'])} x ${_n(item['width_mm'])} mm)'),
         line('Location', asStr(item['storage_location'])),
         line('In stock', '${_n(item['quantity'])} sheets'),
@@ -212,9 +215,39 @@ class _ItemDialog extends StatelessWidget {
         line('Sheet area', '${asDouble(item['sheet_area_m2']).toStringAsFixed(3)} m2'),
         line('Weight per sheet', '${asDouble(item['sheet_weight_kg']).toStringAsFixed(2)} kg'),
         line('Total weight', '${_n(item['total_weight_kg'])} kg'),
-      ]),
+      ])),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
+        if (app.can('inventory.write'))
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: Palette.red),
+            onPressed: () async {
+              final qty = asDouble(item['quantity']);
+              final reserved = asDouble(item['reserved_quantity']);
+              if (reserved > 0) {
+                toast(context, '${_n(item['reserved_quantity'])} sheets are reserved for orders. Release the reservation first.', error: true);
+                return;
+              }
+              final ok = await confirmDialog(
+                context,
+                'Remove this stock?',
+                qty > 0
+                    ? '${_n(item['quantity'])} sheets are still in stock. They will be written off (recorded in the history) and this line removed.'
+                    : 'This line is removed from the list. Its history is kept for reports.',
+                ok: qty > 0 ? 'Write off and remove' : 'Remove',
+              );
+              if (!ok || !context.mounted) return;
+              final nav = Navigator.of(context);
+              final done = await runGuarded(context, () async {
+                await app.api.delete('/inventory/${item['id']}?write_off=${qty > 0}&note=${Uri.encodeQueryComponent('Removed from stock list')}');
+              }, success: 'Stock removed');
+              if (done) {
+                nav.pop();
+                await onChanged();
+              }
+            },
+            child: const Text('REMOVE'),
+          ),
         if (app.can('inventory.write'))
           FilledButton(
             onPressed: () async {
@@ -379,7 +412,7 @@ class _AddStockState extends State<_AddStock> {
           const Text('ADD SHEET STOCK', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
           const Text('Stock is only added on the server - this needs a live connection.', style: TextStyle(color: Palette.muted, fontSize: 12)),
           const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
+          DropdownButtonFormField<String>(isExpanded: true, 
             value: _family,
             decoration: InputDecoration(labelText: 'Material *', errorText: _errors['material']),
             items: [for (final f in _fams) DropdownMenuItem(value: asStr(f['family']), child: Text(asStr(f['family'])))],
@@ -390,7 +423,7 @@ class _AddStockState extends State<_AddStock> {
             }),
           ),
           const SizedBox(height: 10),
-          DropdownButtonFormField<int>(
+          DropdownButtonFormField<int>(isExpanded: true, 
             value: _materialId,
             decoration: InputDecoration(labelText: 'Grade *', errorText: _errors['grade']),
             items: [for (final g in _grades) DropdownMenuItem(value: asInt(g['material_id']), child: Text(asStr(g['grade']).isEmpty ? asStr(g['name']) : asStr(g['grade'])))],
@@ -411,7 +444,7 @@ class _AddStockState extends State<_AddStock> {
                 }),
             ]),
           const SizedBox(height: 10),
-          DropdownButtonFormField<int>(
+          DropdownButtonFormField<int>(isExpanded: true, 
             value: _sizeId,
             decoration: InputDecoration(labelText: 'Sheet size *', errorText: _errors['size']),
             items: [
@@ -467,7 +500,7 @@ class _IssueDialogState extends State<_IssueDialog> {
   @override
   void initState() {
     super.initState();
-    context.read<AppState>().api.get('/departments').then((d) {
+    context.read<AppState>().api.get('/departments', query: {'include_inactive': false}).then((d) {
       if (mounted) setState(() => _depts = asMapList(d));
     }).catchError((_) {});
   }
@@ -516,7 +549,7 @@ class _IssueDialogState extends State<_IssueDialog> {
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         Text('Available: ${_n(widget.item['available_quantity'])} sheets', style: const TextStyle(color: Palette.muted)),
         const SizedBox(height: 10),
-        DropdownButtonFormField<int>(
+        DropdownButtonFormField<int>(isExpanded: true, 
           value: _dept,
           decoration: InputDecoration(labelText: 'Department *', errorText: _errors['department']),
           items: [for (final d in _depts) DropdownMenuItem(value: asInt(d['id']), child: Text(asStr(d['name'])))],

@@ -1,14 +1,17 @@
-# Factory Tantra V2.1 - Start Here
+# Factory Tantra V2.3 - Start Here
 
 Factory Tantra is a self-hosted factory management system for a sheet-metal / laser-cutting factory: a **server**
 (FastAPI + PostgreSQL) on the factory computer is the single source of truth, and a **mobile app** (Flutter, Android)
 is used by the owner, administrators and employees. No cloud service, no subscription.
 
+## New in V2.3 - Adaptive Workforce Intelligence
+Read guides **34-41**: overview (34), XP calculation (35), skills (36), corrections and errors (37), employee / admin workflows (38), performance / achievements / dashboard (39), configuration (40), **upgrade from V2.2 (41, do the backup first)**. Honest status: server tested (233 tests), the app's Dart core type-checked and run live against the server (39 + 41 + 47 checks), **the 8 new Flutter screens not compiled** - run `flutter analyze` and `flutter test` first (guide 26).
+
 ## The three ZIP files
 
 | ZIP | Contents | Use |
 |---|---|---|
-| `Factory_Server.zip` | Server source, 7 Alembic migrations, scripts, Docker files, 163 tests | Install first, on the factory computer |
+| `Factory_Server.zip` | Server source, 10 Alembic migrations, scripts, Docker files, 233 tests | Install first, on the factory computer |
 | `Factory_Android_Studio_Project.zip` | Flutter project source (`lib/`, `test/`, `tool/`) | Run `tool/bootstrap`, build the APK |
 | `Factory_Documentation.zip` | This manual (Markdown, PDF, DOCX, diagrams) | Reference |
 
@@ -20,7 +23,7 @@ is used by the owner, administrators and employees. No cloud service, no subscri
 5. Sign in as owner, create departments, job titles and employees (Team tab).
 6. Remote access and backups: `06_Network_VPN_Remote_Access`, `17_Backup_and_Restore`.
 
-**iPhone users:** `31_iOS_App_with_Codemagic`. **Continuing in a new chat:** use `Factory_Tantra_Handoff_V2.1.md` (delivered next to the three ZIPs).
+**iPhone users:** `31_iOS_App_with_Codemagic`. **Continuing in a new chat:** use `Factory_Tantra_Continuation.md` (delivered next to the three ZIPs).
 
 ## What V2.1 changed (short)
 - Exactly three roles: **owner, admin, employee**. Supervisors were converted to employees by migration `0004`.
@@ -69,3 +72,5 @@ Also not verified: APK build, real phones, QR camera scanning, Windows scripts, 
 - `27_Version_History` - Version History
 - `28_Known_Limitations_and_Roadmap` - Known Limitations
 - `31_iOS_App_with_Codemagic` - Getting the iOS App with Codemagic
+- `32_Cleanup_Messages_and_Removals` - Weekly clean-up, message edit / unsend, removing orders / departments / machines / stock (V2.2)
+- `33_Manual_SQL_Insert_and_Remove_Data` - Opening psql / pgAdmin with the password, inserting, editing and removing data by hand, and undoing mistakes (V2.2)

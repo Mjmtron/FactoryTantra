@@ -30,7 +30,7 @@ Future<void> showAddComponentSheet(BuildContext context, int suborderId) async {
             children: [
               Field('Component name', name),
               Field('Drawing number', drawing),
-              DropdownButtonFormField<int>(
+              DropdownButtonFormField<int>(isExpanded: true, 
                 initialValue: material,
                 decoration: const InputDecoration(labelText: 'Material'),
                 items: [

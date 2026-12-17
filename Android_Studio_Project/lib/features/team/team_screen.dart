@@ -36,7 +36,7 @@ class _PeopleTab extends StatelessWidget {
   Future<void> _create(BuildContext context) async {
     final app = context.read<AppState>();
     final roles = asMapList(await app.api.get('/roles'));
-    final depts = asMapList(await app.api.get('/departments'));
+    final depts = asMapList(await app.api.get('/departments', query: {'include_inactive': false}));
     final titles = asMapList(await app.api.get('/job-titles'));
     if (!context.mounted) return;
     final user = TextEditingController();
@@ -58,7 +58,7 @@ class _PeopleTab extends StatelessWidget {
                 Field('Full name', name),
                 Field('Username', user),
                 Field('Temporary password (min 8)', pass, obscure: true),
-                DropdownButtonFormField<String>(
+                DropdownButtonFormField<String>(isExpanded: true, 
                   initialValue: role,
                   decoration: const InputDecoration(labelText: 'Role'),
                   items: [
@@ -67,7 +67,7 @@ class _PeopleTab extends StatelessWidget {
                   onChanged: (v) => set(() => role = v ?? 'employee'),
                 ),
                 const SizedBox(height: 10),
-                DropdownButtonFormField<int>(
+                DropdownButtonFormField<int>(isExpanded: true, 
                   initialValue: dept,
                   decoration: const InputDecoration(labelText: 'Department'),
                   items: [
@@ -76,7 +76,7 @@ class _PeopleTab extends StatelessWidget {
                   onChanged: (v) => set(() => dept = v),
                 ),
                 const SizedBox(height: 10),
-                DropdownButtonFormField<int>(
+                DropdownButtonFormField<int>(isExpanded: true, 
                   initialValue: jobTitle,
                   decoration: const InputDecoration(labelText: 'Job title (designation)'),
                   items: [
@@ -150,13 +150,25 @@ class _PeopleTab extends StatelessWidget {
         builder: (context, users, refresh) => ListView(
           padding: const EdgeInsets.fromLTRB(12, 10, 12, 90),
           children: [
-            if (app.can('system.configure'))
+            if (app.can('system.configure') || app.can('employees.write'))
               Align(
                 alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  onPressed: () => _addDepartment(context),
-                  icon: const Icon(Icons.add_business),
-                  label: const Text('Add department'),
+                child: Wrap(
+                  spacing: 4,
+                  children: [
+                    if (app.can('employees.write'))
+                      TextButton.icon(
+                        onPressed: () => showDialog<void>(context: context, builder: (_) => const _DepartmentsDialog()),
+                        icon: const Icon(Icons.apartment),
+                        label: const Text('Departments'),
+                      ),
+                    if (app.can('system.configure'))
+                      TextButton.icon(
+                        onPressed: () => _addDepartment(context),
+                        icon: const Icon(Icons.add_business),
+                        label: const Text('Add department'),
+                      ),
+                  ],
                 ),
               ),
             for (final u in users)
@@ -169,14 +181,18 @@ class _PeopleTab extends StatelessWidget {
                     ),
                     leading: CircleAvatar(
                       backgroundColor: (asBool(u['is_active'], true) ? Palette.amber : Palette.muted).withOpacity(0.2),
-                      child: Text('${asInt(u['level'], 1)}', style: const TextStyle(fontWeight: FontWeight.w900)),
+                      child: u['xp_enabled'] == false
+                          ? const Icon(Icons.shield_outlined, size: 18)
+                          : Text('${asInt(u['level'], 1)}', style: const TextStyle(fontWeight: FontWeight.w900)),
                     ),
                     title: Text(
                       asStr(u['full_name']),
                       style: TextStyle(decoration: asBool(u['is_active'], true) ? null : TextDecoration.lineThrough),
                     ),
                     subtitle: Text(
-                      '${u['job_title'] != null ? '${u['job_title']} | ' : ''}${asStr(u['role'])}${u['department'] != null ? ' | ${u['department']}' : ''} | ${asInt(u['xp'])} XP',
+                      '${u['job_title'] != null ? '${u['job_title']} | ' : ''}${asStr(u['role'])}${u['department'] != null ? ' | ${u['department']}' : ''}${u['xp_enabled'] == false ? '' : ' | ${asInt(u['xp'])} XP'}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                     ),
                     trailing: app.can('users.deactivate') && asInt(u['id']) != app.user!.id
                         ? PopupMenuButton<String>(
@@ -316,6 +332,24 @@ class _MachinesTab extends StatelessWidget {
     }
   }
 
+  Future<void> _remove(BuildContext context, Map<String, dynamic> m) async {
+    final app = context.read<AppState>();
+    if (!await confirmDialog(
+      context,
+      'Remove ${asStr(m['name'])}?',
+      'Open tasks lose this machine. If production history already names it, the machine is hidden (retired) instead of erased.',
+      ok: 'Remove',
+    )) {
+      return;
+    }
+    if (!context.mounted) return;
+    await runGuarded(context, () async {
+      final r = await app.api.delete('/machines/${m['id']}');
+      app.tick++;
+      if (context.mounted && r is Map && r['archived'] == true) toast(context, asStr(r['message'], 'Machine retired'));
+    }, success: null);
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = context.read<AppState>();
@@ -347,7 +381,18 @@ class _MachinesTab extends StatelessWidget {
                       ),
                       title: Text(asStr(m['name'])),
                       subtitle: Text(asStr(m['category'])),
-                      trailing: Chip(label: Text(statusLabel(asStr(m['status'])))),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(child: Chip(label: Text(statusLabel(asStr(m['status']))))),
+                          if (app.can('machines.write'))
+                            IconButton(
+                              tooltip: 'Remove machine',
+                              icon: const Icon(Icons.delete_outline, size: 20),
+                              onPressed: () => _remove(context, m),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -357,4 +402,83 @@ class _MachinesTab extends StatelessWidget {
       ),
     );
   }
+}
+
+
+/// Lists the departments and lets an administrator remove one (its people and machines are kept, just detached).
+class _DepartmentsDialog extends StatefulWidget {
+  const _DepartmentsDialog();
+  @override
+  State<_DepartmentsDialog> createState() => _DepartmentsDialogState();
+}
+
+class _DepartmentsDialogState extends State<_DepartmentsDialog> {
+  late Future<List<Map<String, dynamic>>> _future;
+
+  Future<List<Map<String, dynamic>>> _load() async =>
+      asMapList(await context.read<AppState>().api.get('/departments', query: {'include_inactive': false}));
+
+  @override
+  void initState() {
+    super.initState();
+    _future = Future<void>.value().then((_) => _load());
+  }
+
+  Future<void> _delete(Map<String, dynamic> d) async {
+    final app = context.read<AppState>();
+    if (!await confirmDialog(
+      context,
+      'Remove ${asStr(d['name'])}?',
+      'Its employees and machines stay, but no longer belong to a department.',
+      ok: 'Remove',
+    )) {
+      return;
+    }
+    if (!mounted) return;
+    final ok = await runGuarded(context, () async {
+      final r = await app.api.delete('/departments/${d['id']}');
+      if (mounted && r is Map && r['archived'] == true) toast(context, asStr(r['message'], 'Department hidden'));
+    });
+    if (ok && mounted) {
+      app.tick++;
+      setState(() {
+        _future = _load();
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Departments'),
+    content: SizedBox(
+      width: double.maxFinite,
+      child: FutureBuilder<List<Map<String, dynamic>>>(
+        future: _future,
+        builder: (c, snap) {
+          if (snap.connectionState != ConnectionState.done) {
+            return const SizedBox(height: 80, child: Center(child: CircularProgressIndicator()));
+          }
+          if (snap.hasError) return Text(errText(snap.error!));
+          final list = snap.data ?? const <Map<String, dynamic>>[];
+          if (list.isEmpty) return const Text('No departments.');
+          return ListView(
+            shrinkWrap: true,
+            children: [
+              for (final d in list)
+                ListTile(
+                  dense: true,
+                  title: Text(asStr(d['name']), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  trailing: IconButton(
+                    tooltip: 'Remove department',
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: () => _delete(d),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    ),
+    actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
+  );
 }

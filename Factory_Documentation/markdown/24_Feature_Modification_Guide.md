@@ -154,3 +154,14 @@ alembic upgrade head                                      # apply
 alembic downgrade -1                                      # undo the last one if needed
 ```
 The test suite builds its database from the migrations, so a broken migration fails the tests.
+
+
+## V2.3 recipes
+| I want to... | Change |
+|---|---|
+| Add an error class for corrections | `ERROR_CLASSES` in `app/services/corrections.py` (set the second value `True` if it is external); the app loads the list from `/corrections/error-classes`; add the code to `externalCauses` in `lib/core/v23/awi_rules.dart` if external |
+| Add a measured badge | Add it to `ACHIEVEMENTS` in `app/services/performance.py` and a rule in `evaluate_achievements`; it is inserted at the next start |
+| Change anomaly thresholds | Constants at the top of `app/services/anomaly.py` |
+| Change skill bands / cap | `LEVELS`, `AUTO_CAP` in `app/services/skills.py` and `skillLevel` in `awi_rules.dart` |
+| Add an XP factor | `FACTORS`, `DEFAULT_CONFIG["weights"]` and `compute_xp` in `xp_engine.py` (weights must still total 100), then the weight list in `xp_settings_screen.dart` |
+| Change standard time or complexity of a process | No code: `PATCH /processes/{id}` or the Manufacturing stages screen |

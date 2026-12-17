@@ -74,6 +74,8 @@ def put_preferences(uid: int, body: PreferencesIn, db: Session = Depends(get_db,
     audit(db, actor, "employee.preferences", "user", uid, body.model_dump())
     db.flush()
     db.refresh(e)
+    from app.services.assignment import maybe_assign_pending
+    maybe_assign_pending(db, actor)      # new default tasks may unlock work that was waiting
     return _prefs_out(db, u)
 
 
@@ -94,6 +96,9 @@ def put_availability(uid: int, body: AvailabilityIn, db: Session = Depends(get_d
     audit(db, actor, "employee.availability", "user", uid, {"from": old, "to": body.availability})
     emit(db, "employee.availability", {"user_id": uid, "availability": body.availability}, permission="employees.read")
     db.flush()
+    if old == "on_leave" and e.availability != "on_leave":   # somebody came back: waiting work can go to them
+        from app.services.assignment import maybe_assign_pending
+        maybe_assign_pending(db, actor)
     return {"user_id": uid, "availability": e.availability}
 
 

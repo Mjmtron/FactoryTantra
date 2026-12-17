@@ -30,3 +30,10 @@ reason (`POST /sheet-inventory/{id}/adjust`, either `delta` or `new_quantity`). 
 ## Reservation
 Components with material and thickness reserve sheets (estimate at 75% nesting yield, not real nesting). Material shortages are
 listed on the order dashboard and in the `material-shortages` report.
+
+
+## Removing stock (V2.2)
+Open an item -> **Remove item** (sheet stock: the item dialog -> **REMOVE**). Rules: reserved stock blocks removal (release first); remaining stock is **written off through the ledger**
+(an `adjust_out` row "Removed from stock list") so totals stay truthful; the item then disappears from lists, shortages and the dashboard. If the item has no ledger rows at all it is erased;
+otherwise it is archived (reports and history still show it). Adding the same material / thickness / size / location again brings the old row back instead of creating a duplicate.
+Administrators earn a little XP for manual stock updates (V2.2); production consumption earns none.

@@ -69,3 +69,14 @@ No Flutter SDK / Android SDK reachable; Dart SDK 3.14 from conda-forge was used 
 
 ## Single-process limitation
 The WebSocket hub and login rate-limit counters are in memory: run **one** uvicorn worker unless you add a shared broker.
+
+
+## V2.3 developer notes
+* **Where the XP rules live:** `app/services/xp_engine.py` (pure maths, no database: change the formula here), `xp_ledger.py` (database side: `compute_for_update`, `record_award`, `release_pending`, `adjust`, `post_external`). **Every XP change must go through `xp_ledger._add` / `post_external`** so the ledger and `Employee.xp` cannot drift (the older paths - admin activity XP, bonus XP, achievement rewards - already do).
+* **Mode switch:** `xp_mode` in `app_settings` (`legacy` = V2.2 formula, `adaptive` = engine). Corrections recompute XP with the mode recorded in the original award row's `details`.
+* **Append-only tables:** `xp_transactions`, `skill_assessments` (triggers). Fix mistakes with new rows. Tests truncate them between tests (TRUNCATE is allowed; DELETE is not).
+* **Hooks in the production path:** `app/services/production.py::update_progress` calls `skills.contribution_shares` -> `xp_ledger.compute_for_update` -> `record_award` -> `skills.record_production` -> `anomaly.check_update`.
+* **Corrections:** the reversal log is a normal `ProductionLog` whose note starts with `CORRECTION #<id>`; performance code skips those rows and attributes the correction to the original employee (`performance.effective_rows`). Keep that prefix if you change the note.
+* **Dashboard and performance read production history only; never XP.** Keep it that way.
+* **App:** `lib/core/v23/v23_api.dart` (typed calls), `awi_rules.dart` (pure validation, mirrored on the server), screens in `lib/features/awi/`. The server owns every rule.
+* **Tests:** `pytest -q` (needs PostgreSQL; `tests/conftest.py` migrates a test database). Re-generate docs: `python -m scripts.gen_docs <dir>`.

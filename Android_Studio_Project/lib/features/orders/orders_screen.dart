@@ -45,7 +45,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Field('Order number', number),
-                DropdownButtonFormField<int>(
+                DropdownButtonFormField<int>(isExpanded: true, 
                   initialValue: companyId,
                   decoration: const InputDecoration(labelText: 'Company'),
                   items: [
@@ -290,7 +290,10 @@ class _OrdersScreenState extends State<OrdersScreen> {
                   icon: const Icon(Icons.filter_list),
                   onSelected: (v) => setState(() => _status = v),
                   itemBuilder: (_) => [
-                    for (final s in const ['', 'open', 'in_progress', 'completed'])
+                    for (final s in [
+                      '', 'open', 'in_progress', 'completed', 'cancelled',
+                      if (app.can('orders.write')) 'removed',
+                    ])
                       PopupMenuItem(value: s, child: Text(s.isEmpty ? 'All' : statusLabel(s))),
                   ],
                 ),

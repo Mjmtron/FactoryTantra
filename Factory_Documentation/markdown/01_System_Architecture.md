@@ -34,3 +34,7 @@ All important rules are validated on the server; the app never calculates stock 
 Spec term -> database: **Order** = `orders`; **Product** = `suborders`; **Sub-product / component** = `components`;
 **Manufacturing process** = `component_processes`; **Task** = a process step assigned to an employee.
 (The existing tables were kept so no production data had to move.)
+
+
+## V2.3
+The XP ledger, corrections, skills, performance and intelligence modules were added inside the same server and database. See guide 34 for the architecture and data flow of the new modules.

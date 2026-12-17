@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import current_user, require
 from app.core.db import get_db
 from app.models import (XpAward, Achievement, Company, Component, ComponentProcess, Department, Employee, InventoryItem, Machine,
-                        Order, ProductionLog, Suborder, User, UserAchievement)
+                        Order, ProductionLog, Role, Suborder, User, UserAchievement)
 from app.services.xp import level_for_xp, xp_to_next_level
 
 router = APIRouter(tags=["dashboard"])
@@ -32,7 +32,7 @@ def _state(c: Component) -> str:
 
 def _active_components(db: Session):
     q = (select(Component, Suborder, Order).join(Suborder, Component.suborder_id == Suborder.id)
-         .join(Order, Suborder.order_id == Order.id).where(Order.status != "cancelled"))
+         .join(Order, Suborder.order_id == Order.id).where(Order.status.notin_(("cancelled", "removed"))))
     return db.execute(q).unique().all()
 
 
@@ -42,17 +42,17 @@ def owner_dashboard(db: Session = Depends(get_db, scope="function"), _=Depends(r
     rows = _active_components(db)
     comps = [r[0] for r in rows]
     orders = {r[2].id: r[2] for r in rows}
-    for o in db.scalars(select(Order).where(Order.status != "cancelled")).unique():
+    for o in db.scalars(select(Order).where(Order.status.notin_(("cancelled", "removed")))).unique():
         orders.setdefault(o.id, o)
     states = defaultdict(int)
     for c in comps:
         states[_state(c)] += 1
     active = [o for o in orders.values() if o.status in ("open", "in_progress")]
     delayed = [o for o in active if o.expected_delivery and o.expected_delivery < today]
-    items = db.scalars(select(InventoryItem)).unique().all()
+    items = db.scalars(select(InventoryItem).where(InventoryItem.is_archived.is_(False))).unique().all()
     low = [i for i in items if i.min_stock > 0 and i.available_quantity <= i.min_stock]
     machines = defaultdict(int)
-    for m in db.scalars(select(Machine)):
+    for m in db.scalars(select(Machine).where(Machine.is_active.is_(True))):
         machines[m.status] += 1
     sod = _start_of_day()
     activity = db.execute(select(ProductionLog.user_id, func.sum(ProductionLog.completed_delta),
@@ -79,7 +79,8 @@ def _dept_perf(db: Session, since: datetime):
     q = (select(Department.name, func.coalesce(func.sum(ProductionLog.completed_delta), 0),
                 func.coalesce(func.sum(ProductionLog.rejected_delta), 0))
          .select_from(Department).join(Employee, Employee.department_id == Department.id)
-         .join(ProductionLog, ProductionLog.user_id == Employee.user_id).where(ProductionLog.created_at >= since)
+         .join(User, User.id == Employee.user_id).join(Role, Role.id == User.role_id)
+         .join(ProductionLog, ProductionLog.user_id == Employee.user_id).where(ProductionLog.created_at >= since, Role.name != "owner")
          .group_by(Department.name))
     return [{"department": n, "completed": int(c), "rejected": int(r)} for n, c, r in db.execute(q)]
 
@@ -103,7 +104,7 @@ def progress_breakdown(by: str, order_id: int | None = None, db: Session = Depen
                 for k, g in groups.items()]
     if by == "stage":
         q = (select(ComponentProcess).join(Component).join(Suborder).join(Order)
-             .where(ComponentProcess.is_enabled.is_(True), Order.status != "cancelled"))
+             .where(ComponentProcess.is_enabled.is_(True), Order.status.notin_(("cancelled", "removed"))))
         if order_id:
             q = q.where(Suborder.order_id == order_id)
         groups = defaultdict(lambda: {"required": 0, "completed": 0, "tasks": 0, "seq": 0})
@@ -147,10 +148,11 @@ def my_stats(db: Session = Depends(get_db, scope="function"), user: User = Depen
     ach = db.execute(select(Achievement.code, Achievement.title, UserAchievement.earned_at)
                      .join(UserAchievement, UserAchievement.achievement_id == Achievement.id)
                      .where(UserAchievement.user_id == user.id)).all()
-    xp = emp.xp if emp else 0
-    return {"name": user.full_name, "department": emp.department.name if emp and emp.department else None,
+    xp_on = user.role.name != "owner"
+    xp = (emp.xp if emp else 0) if xp_on else 0
+    return {"xp_enabled": xp_on, "name": user.full_name, "department": emp.department.name if emp and emp.department else None,
             "workstation": emp.workstation if emp else "", "xp": xp, "level": level_for_xp(xp),
-            "xp_to_next_level": xp_to_next_level(xp), "streak_days": emp.streak_days if emp else 0,
+            "xp_to_next_level": xp_to_next_level(xp), "streak_days": (emp.streak_days if emp else 0) if xp_on else 0,
             "daily_goal": DAILY_GOAL_PIECES, "today_completed": int(today_done),
             "daily_progress_pct": min(round(100 * today_done / DAILY_GOAL_PIECES), 100), "tasks": tasks,
             "achievements": [{"code": c, "title": t, "earned_at": a} for c, t, a in ach]}
@@ -168,7 +170,8 @@ def leaderboard(period: str = "week", scope: str = "employee", db: Session = Dep
         q = (select(User.id, User.full_name, func.coalesce(func.sum(ProductionLog.xp_awarded), 0),
                     func.coalesce(func.sum(ProductionLog.completed_delta), 0))
              .outerjoin(ProductionLog, (ProductionLog.user_id == User.id) & (ProductionLog.created_at >= since))
-             .where(User.is_active.is_(True)).group_by(User.id, User.full_name))
+             .join(Role, Role.id == User.role_id)
+             .where(User.is_active.is_(True), Role.name != "owner").group_by(User.id, User.full_name))
         rows = [(u, n, int(x or 0) + int(bonus.get(u, 0)), int(pcs or 0), int(bonus.get(u, 0)))
                 for u, n, x, pcs in db.execute(q) if (x or pcs or bonus.get(u))]
         rows.sort(key=lambda r: -r[2])

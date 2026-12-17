@@ -6,9 +6,6 @@ formatter:
 analyzer:
   errors:
     deprecated_member_use: ignore   # Color.withOpacity etc. still work; avoids noise across Flutter versions
-  exclude:
-    - build/**
-    - android/**
 
 linter:
   rules:

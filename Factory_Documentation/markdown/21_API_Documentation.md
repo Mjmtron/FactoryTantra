@@ -1,27 +1,21 @@
 # API Documentation
 
 Interactive documentation is always available on the running server: `http://<server>:8000/docs` (Swagger) and `/openapi.json`.
-Below is the reference **generated from the code** (152 endpoints). Conventions: JSON bodies, `Authorization: Bearer <access token>`,
+Below is the reference **generated from the code** (198 endpoints, server 2.3.0). Conventions: JSON bodies, `Authorization: Bearer <access token>`,
 errors are `{"detail": ...}`. Every endpoint lists the permission it needs.
 
-## V2.1 endpoint groups at a glance
+## New in V2.3 (groups `awi`, `skills`, `performance`)
 | Area | Endpoints |
 |---|---|
-| Employees | `GET/PUT /users/{id}/preferences`, `PUT /users/{id}/availability`, `GET /audit`, `GET /tasks/{id}/history` |
-| Tasks | `GET /tasks/available`, `POST /tasks/{id}/claim`, `POST /tasks/{id}/cancel`, `PATCH /tasks/{id}/schedule` |
-| Sheet inventory | `GET /sheet-inventory/specs`, `GET /sheet-inventory`, `POST /sheet-inventory/stock|issue|return`, `POST /sheet-inventory/{id}/adjust`, `/sheet-sizes`, `PUT /materials/{id}/thicknesses` |
-| Excel | `GET /excel/template`, `POST /excel/inspect|preview`, `GET /excel/sessions[/{id}|/{id}/file]`, `POST /excel/sessions/{id}/approve|reject`, `GET /excel/compare`, `GET /excel/components/{id}/revisions` |
-| Bulk edit | `POST /bulk-edit/preview|apply` |
-| Structure | `GET /orders/{id}/tree`, `GET /orders/{id}/dashboard`, `/process-templates` |
-| QR / drawings | `GET /components/{id}/qr.png`, `GET /scan?code=`, `GET /components/{id}/scan`, `GET /drawings/{id}/info`, `GET /drawings/{id}/page/{n}.png` |
-| Operations | `GET /system/health` (owner), `GET /rework`, `GET|PUT /settings/require-machine`, `PATCH /departments/{id}` |
-| Reports | `/reports/{consumption-by-department|consumption-by-order|consumption-by-component|inventory-movement|department-production|employee-performance-detail|bottlenecks|rejection-report|material-shortages|component-progress}` (+ the earlier ones) |
-
-# Factory Tantra API Reference
-
-Generated from the running code (`python -m scripts.gen_docs`). Interactive Swagger UI: `http://<server>:8000/docs`, OpenAPI JSON: `/openapi.json`.
-
-**Authentication:** `Authorization: Bearer <access_token>` from `POST /auth/login`. `*` marks required body fields. "Needs" lists the permission codes the caller must hold (all of them); roles are configurable, so check `GET /auth/me`.
+| XP ledger | `GET /xp/me`, `GET /xp/users/{id}`, `POST /xp/adjust`, `POST /xp/verify/{log_id}`, `GET/PUT /xp/config` |
+| Corrections | `GET /production/my-entries`, `GET /corrections/error-classes`, `POST/GET /corrections`, `POST /corrections/{id}/decision` |
+| Flags | `GET /anomalies`, `POST /anomalies/{id}/review` |
+| Skills / training | `GET /skills/me`, `GET /skills/users/{id}`, `POST /skills/assessments`, `GET /skills/assessments/{id}`, `GET /skills/recommendations`, `GET/PUT /skills/requirements`, `GET /skills/overrides`, `POST /training`, `POST /training/{id}/complete`, `GET /training/users/{id}` |
+| Shared tasks | `GET/PUT /tasks/{id}/contributions` |
+| Performance | `GET /performance/me`, `GET /performance/users/{id}` |
+| Achievements / boards | `GET /achievements/me`, `POST /achievements/evaluate`, `POST /achievements/award`, `GET /leaderboards` |
+| Dashboard | `GET /dashboard/intelligence` |
+Changed (additive): `POST /tasks/{id}/assign` accepts `override_reason` and may return `skill_check`.
 
 ## Error format
 
@@ -72,10 +66,24 @@ Body (JSON): `refresh_token`*: string
 ### `GET /departments`
 Needs: any signed-in user
 
+Parameters: `include_inactive` (query)
+
 ### `POST /departments`
-Needs: `system.configure`
+Needs: `employees.write`
 
 Body (JSON): (free-form JSON)
+
+### `PATCH /departments/{did}`
+Needs: `employees.write`
+
+Parameters: `did` (path, required)
+
+Body (JSON): (free-form JSON)
+
+### `DELETE /departments/{did}`
+Needs: `employees.write`
+
+Parameters: `did` (path, required)
 
 ### `GET /permissions`
 Needs: `system.configure`
@@ -161,6 +169,11 @@ Needs: `machines.read`
 Needs: `machines.write`
 
 Body (JSON): `name`*: string, `category`: string, `department_id`: number
+
+### `DELETE /machines/{mid}`
+Needs: `machines.write`
+
+Parameters: `mid` (path, required)
 
 ### `GET /machines/{mid}/history`
 Needs: `machines.read`
@@ -261,6 +274,11 @@ Needs: `inventory.write`
 Parameters: `item_id` (path, required)
 
 Body (JSON): `name`: string, `unit`: string, `min_stock`: number
+
+### `DELETE /inventory/{item_id}`
+Needs: `inventory.write`
+
+Parameters: `item_id` (path, required), `write_off` (query), `note` (query)
 
 ### `GET /inventory/{item_id}/history`
 Needs: `inventory.read`
@@ -427,6 +445,11 @@ Parameters: `oid` (path, required)
 
 Body (JSON): `expected_delivery`: string, `priority`: number, `category`: string, `description`: string, `status`: string
 
+### `DELETE /orders/{oid}`
+Needs: `orders.write`
+
+Parameters: `oid` (path, required), `reason` (query)
+
 ### `POST /orders/{oid}/duplicate`
 Needs: `orders.write`
 
@@ -440,6 +463,11 @@ Needs: `orders.write`, `inventory.write`
 Parameters: `oid` (path, required)
 
 Body (JSON): `utilization`: number, `dry_run`: boolean
+
+### `POST /orders/{oid}/restore`
+Needs: `orders.write`
+
+Parameters: `oid` (path, required)
 
 ### `POST /orders/{oid}/suborders`
 Needs: `orders.write`
@@ -523,7 +551,7 @@ Needs: any signed-in user
 
 Parameters: `tid` (path, required)
 
-Body (JSON): `assignee_id`: number, `machine_id`: number
+Body (JSON): `assignee_id`: number, `machine_id`: number, `override_reason`: string
 
 ### `POST /tasks/{tid}/block`
 Needs: any signed-in user
@@ -753,6 +781,11 @@ Needs: any signed-in user
 
 Parameters: `unread_only` (query), `limit` (query)
 
+### `POST /notifications/clear`
+Needs: any signed-in user
+
+Body (JSON): (free-form JSON)
+
 ### `POST /notifications/read-all`
 Needs: any signed-in user
 
@@ -760,6 +793,28 @@ Needs: any signed-in user
 Needs: `notifications.send`
 
 Body (JSON): `title`*: string, `body`: string, `user_ids`: array, `role`: string, `department_id`: number, `kind`: string
+
+### `GET /notifications/sent`
+Needs: `notifications.send`
+
+Parameters: `limit` (query)
+
+### `PATCH /notifications/sent/{message_id}`
+Needs: `notifications.send`
+
+Parameters: `message_id` (path, required)
+
+Body (JSON): `title`: string, `body`: string
+
+### `DELETE /notifications/sent/{message_id}`
+Needs: `notifications.send`
+
+Parameters: `message_id` (path, required)
+
+### `DELETE /notifications/{nid}`
+Needs: any signed-in user
+
+Parameters: `nid` (path, required)
 
 ### `POST /notifications/{nid}/read`
 Needs: any signed-in user
@@ -857,6 +912,181 @@ Body (JSON): `name`: string, `is_active`: boolean, `process_ids`: array
 Needs: `jobtitles.write`
 
 Parameters: `tid` (path, required)
+
+## maintenance
+
+### `GET /system/retention`
+Needs: `system.configure`
+
+### `POST /system/retention/run`
+Needs: `system.configure`
+
+Parameters: `dry_run` (query)
+
+## awi
+
+### `GET /anomalies`
+Needs: `production.correct`
+
+Parameters: `status` (query), `limit` (query)
+
+### `POST /anomalies/{aid}/review`
+Needs: `production.correct`
+
+Parameters: `aid` (path, required)
+
+Body (JSON): `status`*: string, `note`: string
+
+### `POST /corrections`
+Needs: any signed-in user
+
+Body (JSON): `production_log_id`*: number, `corrected_completed`*: number, `corrected_rejected`*: number, `reason`*: string, `error_class`*: string
+
+### `GET /corrections`
+Needs: any signed-in user
+
+Parameters: `status` (query), `limit` (query)
+
+### `GET /corrections/error-classes`
+Needs: any signed-in user
+
+### `POST /corrections/{cid}/decision`
+Needs: `production.correct`
+
+Parameters: `cid` (path, required)
+
+Body (JSON): `approve`*: boolean, `note`: string
+
+### `GET /production/my-entries`
+Needs: any signed-in user
+
+Parameters: `limit` (query), `user_id` (query)
+
+### `POST /xp/adjust`
+Needs: `xp.adjust`
+
+Body (JSON): `user_id`*: number, `bucket`: string, `amount`*: number, `reason`*: string
+
+### `GET /xp/config`
+Needs: `xp.configure`
+
+### `PUT /xp/config`
+Needs: `xp.configure`
+
+Body (JSON): `weights`: object, `multiplier_min`: number, `multiplier_max`: number, `neutral_factor`: number, `rework_factor`: number, `require_verification`: boolean, `max_complexity`: number, `mode`: string
+
+### `GET /xp/me`
+Needs: any signed-in user
+
+Parameters: `limit` (query)
+
+### `GET /xp/users/{user_id}`
+Needs: any signed-in user
+
+Parameters: `user_id` (path, required), `limit` (query), `offset` (query)
+
+### `POST /xp/verify/{log_id}`
+Needs: `production.verify`
+
+Parameters: `log_id` (path, required)
+
+## skills
+
+### `POST /skills/assessments`
+Needs: `skills.assess`
+
+Body (JSON): `user_id`*: number, `process_id`*: number, `score`*: number, `kind`: string, `note`: string
+
+### `GET /skills/assessments/{uid}`
+Needs: any signed-in user
+
+Parameters: `uid` (path, required)
+
+### `GET /skills/me`
+Needs: any signed-in user
+
+### `GET /skills/overrides`
+Needs: `tasks.assign`
+
+### `GET /skills/recommendations`
+Needs: `skills.assess`
+
+### `GET /skills/requirements`
+Needs: any signed-in user
+
+### `PUT /skills/requirements/{process_id}`
+Needs: `workflow.configure`
+
+Parameters: `process_id` (path, required)
+
+Body (JSON): `min_rating`*: number, `restricted`: boolean
+
+### `GET /skills/users/{uid}`
+Needs: any signed-in user
+
+Parameters: `uid` (path, required)
+
+### `PUT /tasks/{tid}/contributions`
+Needs: `skills.assess`
+
+Parameters: `tid` (path, required)
+
+Body (JSON): `contributions`*: array
+
+### `GET /tasks/{tid}/contributions`
+Needs: any signed-in user
+
+Parameters: `tid` (path, required)
+
+### `POST /training`
+Needs: `skills.assess`
+
+Body (JSON): `user_id`*: number, `title`*: string, `process_id`: number, `trainer_id`: number, `completed`: boolean, `note`: string
+
+### `GET /training/users/{uid}`
+Needs: any signed-in user
+
+Parameters: `uid` (path, required)
+
+### `POST /training/{tid}/complete`
+Needs: `skills.assess`
+
+Parameters: `tid` (path, required)
+
+## performance
+
+### `POST /achievements/award`
+Needs: `xp.adjust`
+
+Body (JSON): `user_id`*: number, `code`*: string, `reason`*: string
+
+### `POST /achievements/evaluate`
+Needs: `xp.adjust`
+
+Parameters: `days` (query)
+
+### `GET /achievements/me`
+Needs: any signed-in user
+
+### `GET /dashboard/intelligence`
+Needs: `dashboard.owner`
+
+Parameters: `days` (query)
+
+### `GET /leaderboards`
+Needs: any signed-in user
+
+Parameters: `days` (query)
+
+### `GET /performance/me`
+Needs: any signed-in user
+
+Parameters: `days` (query)
+
+### `GET /performance/users/{uid}`
+Needs: any signed-in user
+
+Parameters: `uid` (path, required), `days` (query)
 
 ## system
 

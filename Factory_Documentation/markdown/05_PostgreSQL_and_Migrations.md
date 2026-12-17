@@ -35,3 +35,7 @@ alembic downgrade -1       # step back one revision (see warnings below)
 - Downgrading `0004` does not turn converted supervisors back; they stay employees.
 - New NOT NULL columns on existing tables must have a `server_default` (rule for developers).
 - Verified: upgrade base -> head, downgrade -> upgrade, and data-preserving upgrade tests for `0004`, `0005`, `0006`.
+
+
+## V2.3 migrations
+`0009_v23_awi_core` (xp_transactions with permanent-row trigger and opening balances, production_corrections, anomaly_records) and `0010_v23_skills` (skill requirements, profiles, assessments, training, task contributions, assignment overrides). Both are additive and reversible (`alembic downgrade 0008` drops their tables and history: back up first). The PostgreSQL user needs the right to create tables, indexes and triggers (the installer's `tantra` user has it). Step-by-step: guide 41.

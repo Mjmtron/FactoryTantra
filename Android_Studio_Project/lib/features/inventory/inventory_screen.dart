@@ -48,7 +48,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  DropdownButtonFormField<int>(
+                  DropdownButtonFormField<int>(isExpanded: true, 
                     initialValue: cat,
                     decoration: const InputDecoration(labelText: 'Category'),
                     items: [
@@ -59,7 +59,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                   const SizedBox(height: 10),
                   Field('Name', name),
                   if (sheets) ...[
-                    DropdownButtonFormField<int>(
+                    DropdownButtonFormField<int>(isExpanded: true, 
                       initialValue: mat,
                       decoration: const InputDecoration(labelText: 'Material'),
                       items: [
@@ -301,6 +301,29 @@ class _ItemSheet extends StatelessWidget {
     }
   }
 
+  Future<void> _removeItem(BuildContext context, InventoryItemModel it) async {
+    final app = context.read<AppState>();
+    if (it.reserved > 0) {
+      toast(context, '${_n(it.reserved)} ${it.unit} are reserved for orders. Release the reservation first.', error: true);
+      return;
+    }
+    final writeOff = it.quantity > 0;
+    final ok = await confirmDialog(
+      context,
+      'Remove ${it.name}?',
+      writeOff
+          ? '${_n(it.quantity)} ${it.unit} are still in stock. They will be written off (recorded in the history) and the item removed from the list.'
+          : 'The item is removed from the list. Its history is kept for reports.',
+      ok: writeOff ? 'Write off and remove' : 'Remove',
+    );
+    if (!ok || !context.mounted) return;
+    await runGuarded(context, () async {
+      await app.api.delete('/inventory/$itemId?write_off=$writeOff&note=${Uri.encodeQueryComponent('Removed from stock list')}');
+      app.tick++;
+      if (context.mounted) Navigator.of(context).pop();
+    }, success: 'Stock item removed');
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = context.read<AppState>();
@@ -359,6 +382,12 @@ class _ItemSheet extends StatelessWidget {
                     onPressed: () => _transfer(context),
                     icon: const Icon(Icons.swap_horiz),
                     label: const Text('Transfer'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => _removeItem(context, it),
+                    style: OutlinedButton.styleFrom(foregroundColor: Palette.red),
+                    icon: const Icon(Icons.delete_outline),
+                    label: const Text('Remove item'),
                   ),
                 ],
               ),

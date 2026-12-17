@@ -340,6 +340,7 @@ class NotificationItem {
     required this.body,
     required this.isRead,
     this.createdAt,
+    this.edited = false,
   });
   final int id;
   final String kind;
@@ -347,6 +348,7 @@ class NotificationItem {
   final String body;
   final bool isRead;
   final DateTime? createdAt;
+  final bool edited; // the sender edited this message after sending it
 
   factory NotificationItem.fromJson(Map<String, dynamic> j) => NotificationItem(
     id: asInt(j['id']),
@@ -355,5 +357,6 @@ class NotificationItem {
     body: asStr(j['body']),
     isRead: asBool(j['is_read']),
     createdAt: asDate(j['created_at']),
+    edited: asBool(j['edited']),
   );
 }

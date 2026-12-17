@@ -150,6 +150,48 @@ class OrderDetailScreen extends StatelessWidget {
     }
   }
 
+  Future<void> _remove(BuildContext context, Map<String, dynamic> o) async {
+    final app = context.read<AppState>();
+    final reason = TextEditingController();
+    final status = asStr(o['status']);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('Remove order ${o['order_number']}?'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(
+              status == 'completed' || status == 'cancelled'
+                  ? 'The order disappears from every list. Production history is kept, so it can be restored later.'
+                  : 'Use this for an order entered by mistake. A running order that already has production must be cancelled first.',
+              style: const TextStyle(fontSize: 12),
+            ),
+            const SizedBox(height: 10),
+            Field('Reason (optional)', reason),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Remove')),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    await runGuarded(context, () async {
+      await app.api.delete('/orders/$orderId?reason=${Uri.encodeQueryComponent(reason.text.trim())}');
+      app.tick++;
+      if (context.mounted) Navigator.of(context).pop();
+    }, success: 'Order removed');
+  }
+
+  Future<void> _restore(BuildContext context) async {
+    final app = context.read<AppState>();
+    await runGuarded(context, () async {
+      await app.api.post('/orders/$orderId/restore');
+      app.tick++;
+    }, success: 'Order restored');
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = context.read<AppState>();
@@ -187,6 +229,16 @@ class OrderDetailScreen extends StatelessWidget {
                   tooltip: 'Duplicate',
                   icon: const Icon(Icons.copy_all),
                   onPressed: () => _duplicate(context, o),
+                ),
+              if (app.can('orders.write'))
+                PopupMenuButton<String>(
+                  onSelected: (v) => v == 'restore' ? _restore(context) : _remove(context, o),
+                  itemBuilder: (_) => [
+                    if (asStr(o['status']) == 'removed')
+                      const PopupMenuItem(value: 'restore', child: Text('Restore order'))
+                    else
+                      const PopupMenuItem(value: 'remove', child: Text('Remove order')),
+                  ],
                 ),
             ],
           ),

@@ -27,3 +27,7 @@ and keeps your entries.
 
 ## After a server restart
 The app reconnects by itself, replays the queue and shows "Reconnecting" in between. Tested at the core level (live harness); not tested on real phones.
+
+
+## V2.3
+Offline behaviour is unchanged. Production updates still carry a `client_op_id`; a replay (retry after a lost connection or a server restart) returns the original result and now also awards XP **once** (ledger key `log:<id>:award`, tested). Correction requests, XP screens, skills, performance and the dashboard need the server (they are read/online actions; they show the normal error when offline).

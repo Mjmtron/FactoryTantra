@@ -400,7 +400,7 @@ def main():
     ap.add_argument("--owner-name")
     args = ap.parse_args()
 
-    print("Factory Tantra server V2.1")
+    print("Factory Tantra server V2.2")
     check_python()
     ensure_packages(args)
     if args.check:

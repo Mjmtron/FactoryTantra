@@ -126,3 +126,9 @@ and CAMERA permissions), so it is not stored in the ZIP.
 
 ## Documentation
 `markdown/`, `pdf/`, `docx/` (same guides in three formats), `diagrams/` (ER, architecture, openapi.json).
+
+
+## V2.3 additions
+Server: `app/models/awi.py`, `app/models/skills.py`; `app/services/` `xp_engine.py` `xp_ledger.py` `corrections.py` `anomaly.py` `skills.py` `performance.py` `intelligence.py`; `app/api/` `awi.py` `skills.py` `performance.py`;
+`migrations/versions/0009_v23_awi_core.py`, `0010_v23_skills.py`; tests `test_awi_core.py` `test_skills.py` `test_performance.py` `test_migration_0009.py` (+ `migration_0009_check.py`).
+App: `lib/core/v23/` (`v23_api.dart`, `awi_rules.dart`), `lib/features/awi/` (8 screens), `test/v23_core_test.dart`.

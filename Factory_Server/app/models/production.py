@@ -1,6 +1,6 @@
 """production_logs, machines, maintenance, downtime."""
 from datetime import datetime
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.db import Base
 from app.models.base import TimestampMixin
@@ -13,6 +13,7 @@ class Machine(Base, TimestampMixin):
     category: Mapped[str] = mapped_column(String(80), default="")
     status: Mapped[str] = mapped_column(String(20), default="operational")  # operational/faulty/maintenance/idle
     department_id: Mapped[int | None] = mapped_column(ForeignKey("departments.id"))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))  # v2.2 retired machines are hidden
 
 
 class MachineMaintenance(Base):

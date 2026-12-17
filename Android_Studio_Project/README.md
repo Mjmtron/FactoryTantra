@@ -46,3 +46,9 @@ With the server running on freshly seeded demo data and an owner (`owner` / `Own
 Employee: personal dashboard, my tasks, **available tasks (claim)**, production updates (offline-safe), history, notifications, my profile and availability, scan component QR.
 Admin: everything operational - orders and structure, Excel sync (preview / approve), stock (sheets, issue), team, task assignment, reports, settings.
 Owner: all of the above plus System health, permissions, audit.
+
+## V2.3 additions (Adaptive Workforce Intelligence)
+New code: `lib/core/v23/` (`v23_api.dart` typed server calls, `awi_rules.dart` validation shared with the server's rules) and `lib/features/awi/` (My XP, My entries / corrections, Skills, Performance, Achievements + leaderboards, Corrections & flags, Factory intelligence, XP settings; all reachable from the More menu).
+Tests / checks: `flutter test` (includes `test/v23_core_test.dart`), `dart analyze lib/core tool`, and the live harness
+`dart run tool/verify_v23.dart http://SERVER:8000` (needs a freshly seeded server: `python -m seed.sample_data`; owner `owner` / `Owner@12345`).
+**Verified:** the Dart core and harnesses (type-checked and run against a V2.3 server: 39 + 41 + 47 checks). **Not verified:** the 8 new screens were written without a Flutter SDK (syntax-checked only) - run `flutter analyze` and fix any small issues first.

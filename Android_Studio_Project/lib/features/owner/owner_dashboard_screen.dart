@@ -38,14 +38,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
         return ListView(
           padding: const EdgeInsets.all(14),
           children: [
-            GridView.count(
-              crossAxisCount: 2,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              mainAxisSpacing: 10,
-              crossAxisSpacing: 10,
-              childAspectRatio: 2.1,
-              children: [
+            StatGrid(children: [
                 StatTile(label: 'Active orders', value: '${asInt(d['active_orders'])}', icon: Icons.receipt_long),
                 StatTile(
                   label: 'Total components',

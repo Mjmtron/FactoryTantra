@@ -32,7 +32,7 @@ def task_out(s: ComponentProcess) -> dict:
 
 def _task_query():
     return (select(ComponentProcess).join(Component).join(Suborder).join(Order)
-            .where(ComponentProcess.is_enabled.is_(True))
+            .where(ComponentProcess.is_enabled.is_(True), Order.status != "removed")
             .order_by(Order.expected_delivery.nulls_last(), Component.priority, ComponentProcess.id))
 
 
@@ -69,7 +69,11 @@ def list_tasks(assigned_user_id: int | None = None, process_id: int | None = Non
 
 @router.post("/tasks/{tid}/assign")
 def assign(tid: int, body: AssignIn, db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)):
-    return task_out(prod.assign_step(db, tid, body.assignee_id, body.machine_id, user))
+    step = prod.assign_step(db, tid, body.assignee_id, body.machine_id, user, body.override_reason)
+    out = task_out(step)
+    if getattr(step, "skill_check", None):
+        out["skill_check"] = step.skill_check
+    return out
 
 
 @router.get("/tasks/available")
@@ -257,4 +261,5 @@ def put_auto_assign(body: AutoAssignSetting, db: Session = Depends(get_db, scope
     """When ON, newly created tasks (new components, imports, duplicated orders, added stages) are assigned automatically."""
     set_setting(db, AUTO_ASSIGN, "true" if body.enabled else "false")
     audit(db, user, "settings.auto_assign", "settings", AUTO_ASSIGN, {"enabled": body.enabled})
-    return {"enabled": body.enabled}
+    assigned_now = len(asg.assign_pending(db, user)["assigned"]) if body.enabled else 0   # pick up work already waiting
+    return {"enabled": body.enabled, "assigned_now": assigned_now}

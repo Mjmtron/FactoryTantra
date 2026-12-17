@@ -32,6 +32,11 @@ ALL_PERMISSIONS = {
     "users.delete": "Permanently delete accounts that never had any activity",
     "tasks.claim": "Claim eligible unassigned tasks for yourself",
     "materials.configure": "Configure materials, grades, thicknesses and sheet sizes",
+    "production.correct": "Approve / apply corrections to production entries and review anomaly flags",
+    "production.verify": "Verify quality so pending XP is released",
+    "xp.adjust": "Give audited XP adjustments / bonus XP",
+    "xp.configure": "Change XP weights, XP mode and complexity rules",
+    "skills.assess": "Assess employee skills, record training, set shared-task contributions",
 }
 
 _ALL = set(ALL_PERMISSIONS)
@@ -40,6 +45,6 @@ _ALL = set(ALL_PERMISSIONS)
 DEFAULT_ROLES = {
     # name: (rank, permissions)
     "owner": (100, _ALL),
-    "admin": (80, _ALL - {"system.configure", "audit.read"}),
+    "admin": (80, _ALL - {"system.configure", "audit.read", "xp.configure"}),
     "employee": (10, {"orders.read", "production.update_own", "machines.read", "machines.report", "tasks.claim"}),
 }

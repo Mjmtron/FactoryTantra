@@ -64,6 +64,7 @@ class StatTile extends StatelessWidget {
     child: Padding(
       padding: const EdgeInsets.all(12),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
@@ -74,20 +75,55 @@ class StatTile extends StatelessWidget {
                 child: Text(
                   label,
                   style: const TextStyle(color: Palette.muted, fontSize: 12),
+                  maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
             ],
           ),
           const SizedBox(height: 6),
-          Text(
-            value,
-            style: TextStyle(color: color, fontSize: 24, fontWeight: FontWeight.w900),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              maxLines: 1,
+              style: TextStyle(color: color, fontSize: 24, fontWeight: FontWeight.w900),
+            ),
           ),
         ],
       ),
     ),
   );
+}
+
+/// Two-column grid of tiles whose height follows their content (a fixed childAspectRatio overflowed on
+/// narrow phones / large system fonts: "BOTTOM OVERFLOWED BY 8.5 PIXELS").
+class StatGrid extends StatelessWidget {
+  const StatGrid({super.key, required this.children, this.spacing = 10});
+  final List<Widget> children;
+  final double spacing;
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = <Widget>[];
+    for (var i = 0; i < children.length; i += 2) {
+      if (i > 0) rows.add(SizedBox(height: spacing));
+      rows.add(
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: children[i]),
+              SizedBox(width: spacing),
+              Expanded(child: i + 1 < children.length ? children[i + 1] : const SizedBox.shrink()),
+            ],
+          ),
+        ),
+      );
+    }
+    return Column(children: rows);
+  }
 }
 
 /// Animated progress bar (fills smoothly when the value changes).
@@ -246,7 +282,13 @@ class _AsyncViewState<T> extends State<AsyncView<T>> {
 
   Future<void> _refresh() async {
     final f = widget.load();
-    setState(() => _future = f);
+    if (mounted) {
+      // block body on purpose: `setState(() => _future = f)` returns the Future and Flutter throws
+      // "setState() callback argument returned a Future" (this was the Mark-all-read / pull-to-refresh error)
+      setState(() {
+        _future = f;
+      });
+    }
     try {
       await f;
     } catch (_) {}

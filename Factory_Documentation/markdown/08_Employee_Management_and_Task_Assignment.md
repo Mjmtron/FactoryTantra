@@ -16,12 +16,17 @@ Employment status = account active / inactive (deactivation releases open tasks)
 ## DEFAULT TASK PREFERENCES (app: Team -> employee -> TASK PREFERENCES)
 Primary preferred task, secondary preferred task, other eligible processes, preferred workstation, automatic assignment on/off,
 maximum active tasks (1-50). Example: Rahul, Fabrication - primary Welding, secondary Grinding, other Assembly, max 3.
-**Preferences only rank people who are already eligible** (by job title linked to the stage, else by department linked to it). They never
-grant eligibility and never override skill or department rules. They are ignored for urgent (priority 1) tasks.
+**V2.2: a default task makes the employee eligible for that stage.** Who may do a stage = employees whose **job title** is linked to it **plus** employees an
+administrator gave it as a default task (primary / secondary / other); only when nobody matches, employees of a **department** linked to the stage. Default tasks are
+set by administrators only (employees cannot grant themselves work). Among the eligible, preferences also rank people (primary +1.5, secondary +0.75, other +0.25;
+ignored for urgent tasks). Whenever default tasks, a job title, a department or leave status change - or the owner turns the automatic switch ON - tasks that were
+waiting for a suitable person are assigned immediately.
 
 ## Availability
-Available, Working, On break, On leave, Unavailable. On leave and Unavailable are never given tasks (automatic or claimed). On break
-gets a small penalty. Employees set their own availability on the home screen; On leave is set by an administrator.
+Available, Working, On break, On leave, Unavailable. **Automatic assignment skips only On leave** (and people whose automatic switch is off or who are at their
+maximum). An employee does **not** need to be logged in, have the app open or be marked Available: the task simply waits on their list. Penalties in the score:
+Working 0.25, On break 1.0, Unavailable 2.0. **Self-claiming** is stricter: On leave and Unavailable cannot claim. Employees set their own availability on the home
+screen (tap **Working** again to clear it; it also clears by itself when the last open task is completed); On leave is set by an administrator.
 
 ## Self-assignment (app: Available tab)
 1. **Available tasks** lists unassigned tasks the employee is eligible for, most urgent first, with priority, deadline, pieces and
@@ -31,12 +36,12 @@ gets a small penalty. Employees set their own availability on the home screen; O
 3. Claiming also checks: availability, eligibility, maximum active tasks, upstream readiness, order is active.
 
 ## Automatic assignment (`services/assignment.py`)
-Candidates: eligible employees with automatic assignment on, not On leave / Unavailable, below their maximum.
+Candidates: eligible employees with automatic assignment on, not On leave, below their maximum.
 Lowest score wins:
 ```
 score = estimated hours already queued + this task's hours            (std minutes per piece x pending pieces)
       + open task count x 0.5
-      + availability penalty (Available 0, Working 0.25, On break 1.0)
+      + availability penalty (Available 0, Working 0.25, On break 1.0, Unavailable 2.0)
       - preference bonus (primary 1.5, secondary 0.75, other 0.25)    (not for urgent tasks)
 tie-break: lower XP, then lower id
 ```

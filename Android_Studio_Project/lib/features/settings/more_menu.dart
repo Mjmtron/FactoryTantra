@@ -11,6 +11,14 @@ import '../orders/scan_screen.dart';
 import '../owner/system_health_screen.dart';
 import 'job_titles_screen.dart';
 import '../team/worker_profile_screen.dart';
+import '../awi/achievements_screen.dart';
+import '../awi/corrections_inbox_screen.dart';
+import '../awi/intelligence_screen.dart';
+import '../awi/my_entries_screen.dart';
+import '../awi/performance_screen.dart';
+import '../awi/skills_screen.dart';
+import '../awi/xp_history_screen.dart';
+import '../awi/xp_settings_screen.dart';
 
 class MoreMenu extends StatelessWidget {
   const MoreMenu({super.key});
@@ -26,6 +34,22 @@ class MoreMenu extends StatelessWidget {
             open(const LeaderboardScreen());
           case 'profile':
             open(WorkerProfileScreen(userId: app.user!.id));
+          case 'myxp':
+            open(const XpHistoryScreen());
+          case 'myentries':
+            open(const MyEntriesScreen());
+          case 'myskills':
+            open(const SkillsScreen());
+          case 'myperf':
+            open(const PerformanceScreen());
+          case 'achievements':
+            open(const AchievementsScreen());
+          case 'corrections':
+            open(const CorrectionsInboxScreen());
+          case 'intelligence':
+            open(const IntelligenceScreen());
+          case 'xpsettings':
+            open(const XpSettingsScreen());
           case 'jobtitles':
             open(const JobTitlesScreen());
           case 'workflow':
@@ -69,6 +93,19 @@ class MoreMenu extends StatelessWidget {
           value: 'profile',
           child: ListTile(leading: Icon(Icons.badge), title: Text('My profile')),
         ),
+        if (!app.can('dashboard.owner')) ...[
+          const PopupMenuItem(value: 'myxp', child: ListTile(leading: Icon(Icons.bolt), title: Text('My XP'))),
+          const PopupMenuItem(value: 'myentries', child: ListTile(leading: Icon(Icons.edit_note), title: Text('My entries / corrections'))),
+          const PopupMenuItem(value: 'myskills', child: ListTile(leading: Icon(Icons.build_circle_outlined), title: Text('My skills'))),
+          const PopupMenuItem(value: 'myperf', child: ListTile(leading: Icon(Icons.insights), title: Text('My performance'))),
+        ],
+        const PopupMenuItem(value: 'achievements', child: ListTile(leading: Icon(Icons.emoji_events_outlined), title: Text('Achievements'))),
+        if (app.can('production.correct'))
+          const PopupMenuItem(value: 'corrections', child: ListTile(leading: Icon(Icons.rule), title: Text('Corrections & flags'))),
+        if (app.can('dashboard.owner'))
+          const PopupMenuItem(value: 'intelligence', child: ListTile(leading: Icon(Icons.analytics_outlined), title: Text('Factory intelligence'))),
+        if (app.can('xp.configure'))
+          const PopupMenuItem(value: 'xpsettings', child: ListTile(leading: Icon(Icons.tune), title: Text('XP settings'))),
         if (app.can('jobtitles.write'))
           const PopupMenuItem(
             value: 'jobtitles',

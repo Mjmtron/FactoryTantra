@@ -16,6 +16,10 @@ class Notification(Base):
     payload: Mapped[dict] = mapped_column(JSONB, default=dict)
     is_read: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+    # v2.2: every copy of one sent message shares message_id so the sender can edit / unsend it for everybody
+    message_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    sender_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Attachment(Base):

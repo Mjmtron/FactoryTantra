@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field
 class AssignIn(BaseModel):
     assignee_id: int | None = None
     machine_id: int | None = None
+    override_reason: str | None = None     # v2.3: required to give restricted work to someone below the skill bar
 
 
 class ProgressIn(BaseModel):

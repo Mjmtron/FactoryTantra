@@ -75,7 +75,7 @@ def specs(db: Session = Depends(get_db, scope="function"), _=Depends(current_use
             {"material_id": m.id, "grade": m.grade, "name": m.name, "density_g_cm3": m.density_g_cm3,
              "min_thickness_mm": m.min_thickness_mm, "max_thickness_mm": m.max_thickness_mm,
              "thicknesses_mm": thick.get(m.id, [])})
-    locs = sorted({l for (l,) in db.execute(select(InventoryItem.storage_location).distinct()) if l})
+    locs = sorted({l for (l,) in db.execute(select(InventoryItem.storage_location).where(InventoryItem.is_archived.is_(False)).distinct()) if l})
     return {"families": [{"family": f, "grades": g} for f, g in fams.items()],
             "sheet_sizes": [size_out(s) for s in db.scalars(select(SheetSize).where(SheetSize.is_active.is_(True))
                                                             .order_by(SheetSize.is_standard.desc(), SheetSize.length_mm))],
@@ -141,7 +141,7 @@ class IssueIn(BaseModel):
 
 def _sheet_item(db: Session, item_id: int) -> InventoryItem:
     it = db.get(InventoryItem, item_id)
-    if not it or not it.category.tracks_sheets:
+    if not it or not it.category.tracks_sheets or it.is_archived:
         raise HTTPException(404, "Sheet stock item not found")
     return it
 

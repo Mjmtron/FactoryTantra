@@ -51,3 +51,7 @@ refused to run without `--yes`.
 - The owner's **System health** screen shows the newest backup and warns when there is none in the last 36 hours.
 - After restoring an older backup onto newer code run `alembic upgrade head`.
 - Keep a copy of `storage/backups` **off the factory computer** (USB drive or another PC) - a backup next to the database does not survive a dead disk.
+
+
+## V2.3
+The new tables are inside the same database dump, so the existing backup and restore scripts cover them. Take a backup **before upgrading** (guide 41). Restoring an older (V2.2) backup into a V2.3 server and running `alembic upgrade head` recreates the new tables empty and adds the XP opening balances.

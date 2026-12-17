@@ -30,7 +30,13 @@ class Order(Base, TimestampMixin):
     priority: Mapped[int] = mapped_column(Integer, default=2)  # 1 urgent .. 4 low
     category: Mapped[str] = mapped_column(String(80), default="")  # free text, not hard-coded
     description: Mapped[str] = mapped_column(Text, default="")
-    status: Mapped[str] = mapped_column(String(30), default="open", index=True)  # open/in_progress/completed/cancelled
+    status: Mapped[str] = mapped_column(String(30), default="open", index=True)  # open/in_progress/completed/cancelled/removed
+    # v2.2 soft removal (only used when the order has production history and cannot be erased)
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    removed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    removed_reason: Mapped[str] = mapped_column(Text, default="", server_default="")
+    previous_status: Mapped[str | None] = mapped_column(String(30))
+    original_order_number: Mapped[str | None] = mapped_column(String(50))
     company: Mapped[Company] = relationship(lazy="joined")
     suborders: Mapped[list["Suborder"]] = relationship(back_populates="order", cascade="all, delete-orphan")
 

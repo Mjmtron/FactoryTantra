@@ -34,7 +34,7 @@ class TaskCard extends StatelessWidget {
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              DropdownButtonFormField<String>(
+              DropdownButtonFormField<String>(isExpanded: true, 
                 initialValue: kind,
                 items: const [
                   DropdownMenuItem(value: 'quality', child: Text('Quality problem')),
@@ -98,16 +98,14 @@ class TaskCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               PriorityChip(task.priority),
-              const SizedBox(width: 8),
               StatusChip(task.status),
-              if (task.pendingSync) ...[
-                const SizedBox(width: 8),
-                const Icon(Icons.cloud_upload_outlined, size: 16, color: Palette.amber),
-              ],
-              const Spacer(),
+              if (task.pendingSync) const Icon(Icons.cloud_upload_outlined, size: 16, color: Palette.amber),
               if (task.deadline != null)
                 Text(
                   'Due ${DateFormat('d MMM').format(task.deadline!)}',
@@ -205,7 +203,7 @@ class TaskCard extends StatelessWidget {
           '$v',
           style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: color),
         ),
-        Text(label, style: const TextStyle(color: Palette.muted, fontSize: 11)),
+        Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Palette.muted, fontSize: 11)),
       ],
     ),
   );

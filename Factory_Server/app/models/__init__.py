@@ -5,3 +5,5 @@ from app.models.excel import *  # noqa
 from app.models.templates import *  # noqa
 from app.models.production import *  # noqa
 from app.models.system import *  # noqa
+from app.models.awi import *  # noqa
+from app.models.skills import *  # noqa

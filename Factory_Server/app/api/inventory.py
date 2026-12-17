@@ -8,6 +8,7 @@ from app.models import InventoryCategory, InventoryItem, InventoryTransaction, M
 from app.schemas.core import InventoryItemIn, InventoryItemPatch, StockOpIn, TransferIn
 from app.services import inventory as inv
 from app.services.audit import audit
+from app.services.removal import remove_stock_item, revive_if_archived
 
 router = APIRouter(prefix="/inventory", tags=["inventory"])
 
@@ -31,7 +32,7 @@ def tx_out(t: InventoryTransaction) -> dict:
 @router.get("")
 def list_items(category_id: int | None = None, material_id: int | None = None, low_stock: bool | None = None,
                db: Session = Depends(get_db, scope="function"), _=Depends(require("inventory.read"))):
-    q = select(InventoryItem).order_by(InventoryItem.name, InventoryItem.thickness_mm)
+    q = select(InventoryItem).where(InventoryItem.is_archived.is_(False)).order_by(InventoryItem.name, InventoryItem.thickness_mm)
     if category_id:
         q = q.where(InventoryItem.category_id == category_id)
     if material_id:
@@ -44,7 +45,7 @@ def list_items(category_id: int | None = None, material_id: int | None = None, l
 
 @router.get("/shortages")
 def shortages(db: Session = Depends(get_db, scope="function"), _=Depends(require("inventory.read"))):
-    return [i for i in (item_out(x) for x in db.scalars(select(InventoryItem)).unique()) if i["low_stock"]]
+    return [i for i in (item_out(x) for x in db.scalars(select(InventoryItem).where(InventoryItem.is_archived.is_(False))).unique()) if i["low_stock"]]
 
 
 @router.post("", status_code=201)
@@ -63,11 +64,17 @@ def create_item(body: InventoryItemIn, db: Session = Depends(get_db, scope="func
         InventoryItem.length_mm.is_not_distinct_from(body.length_mm),
         InventoryItem.width_mm.is_not_distinct_from(body.width_mm),
         InventoryItem.storage_location == body.storage_location))
-    if dup:
+    if dup and not dup.is_archived:
         raise HTTPException(409, "An identical inventory item already exists at that location")
-    data = body.model_dump(exclude={"opening_quantity", "opening_weight_kg"})
-    item = InventoryItem(**data, quantity=0, weight_kg=0, reserved_quantity=0)
-    db.add(item)
+    data = body.model_dump(exclude_unset=False, exclude={"opening_quantity", "opening_weight_kg"})
+    if dup:       # a removed (archived) item of the same spec: bring it back instead of colliding with its unique identity
+        item = revive_if_archived(dup)
+        for k in ("unit", "min_stock"):
+            if k in data:
+                setattr(item, k, data[k])
+    else:
+        item = InventoryItem(**data, quantity=0, weight_kg=0, reserved_quantity=0)
+        db.add(item)
     db.flush()
     if body.opening_quantity > 0:  # opening balance goes through the ledger like everything else
         inv.post_transaction(db, item.id, "add", body.opening_quantity, weight=body.opening_weight_kg, user=u,
@@ -96,6 +103,14 @@ def patch_item(item_id: int, body: InventoryItemPatch, db: Session = Depends(get
         setattr(i, k, v)
     audit(db, u, "inventory.update", "inventory_item", i.id, {k: str(v) for k, v in d.items()})
     return item_out(i)
+
+
+@router.delete("/{item_id}")
+def delete_item(item_id: int, write_off: bool = False, note: str = "", db: Session = Depends(get_db, scope="function"),
+                u: User = Depends(require("inventory.write"))):
+    """Remove a stock item from the lists. Remaining stock must be confirmed with write_off=true (it is written off through the
+    ledger). Reserved stock blocks removal. Items with history are archived (kept for reports), others are erased."""
+    return remove_stock_item(db, item_id, u, write_off=write_off, note=note)
 
 
 @router.post("/{item_id}/transactions", status_code=201)

@@ -197,18 +197,37 @@ def _mach(m: Machine):
 
 @router.get("/machines")
 def list_machines(db: Session = Depends(get_db, scope="function"), _=Depends(require("machines.read"))):
-    return [_mach(m) for m in db.scalars(select(Machine).order_by(Machine.name))]
+    return [_mach(m) for m in db.scalars(select(Machine).where(Machine.is_active.is_(True)).order_by(Machine.name))]
 
 
 @router.post("/machines", status_code=201)
 def create_machine(body: MachineIn, db: Session = Depends(get_db, scope="function"), u: User = Depends(require("machines.write"))):
-    if db.scalar(select(Machine).where(func.lower(Machine.name) == body.name.lower())):
+    clash = db.scalar(select(Machine).where(func.lower(Machine.name) == body.name.lower()))
+    if clash and clash.is_active:
         raise HTTPException(409, "Machine already exists")
+    if clash:                                   # a retired machine with this name: bring it back instead of failing on the unique name
+        clash.is_active = True
+        clash.status = "operational"
+        for k, v in body.model_dump().items():
+            setattr(clash, k, v)
+        db.flush()
+        audit(db, u, "machine.restore", "machine", clash.id)
+        return _mach(clash)
     m = Machine(**body.model_dump())
     db.add(m)
     db.flush()
     audit(db, u, "machine.create", "machine", m.id)
     return _mach(m)
+
+
+@router.delete("/machines/{mid}")
+def delete_machine(mid: int, db: Session = Depends(get_db, scope="function"), u: User = Depends(require("machines.write"))):
+    """Remove a machine. Erased when nothing refers to it, otherwise retired (hidden) because production history names it."""
+    from app.services.removal import delete_machine as _delete
+    m = db.get(Machine, mid)
+    if not m:
+        raise HTTPException(404, "Machine not found")
+    return _delete(db, m, u)
 
 
 @router.post("/machines/{mid}/report-fault")
