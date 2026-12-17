@@ -39,27 +39,109 @@ def _serve(path: Path, name: str, headers: dict | None = None):
 # ---- folders -------------------------------------------------------------------------------------------------
 class FolderIn(BaseModel):
     path: str = Field(min_length=2, max_length=1000)
+    label: str = Field(default="", max_length=200)
+    order_id: int | None = None
+
+
+class FolderPatch(BaseModel):
+    path: str | None = Field(default=None, min_length=2, max_length=1000)
+    label: str | None = Field(default=None, max_length=200)
+    order_id: int | None = None          # send null to detach; omit to leave unchanged
+    is_active: bool | None = None
+
+
+def _folder_out(db: Session, f: DrawingFolder, counts: dict | None = None) -> dict:
+    o = db.get(Order, f.order_id) if f.order_id else None
+    return {"id": f.id, "path": f.path, "label": f.label, "is_active": f.is_active, "order_id": f.order_id,
+            "order_number": o.order_number if o else None, "last_scan_at": f.last_scan_at, "last_scan_error": f.last_scan_error,
+            "verify_state": f.verify_state, "last_verified_at": f.last_verified_at, "exists_now": os.path.isdir(f.path),
+            "files": (counts or {}).get(f.id, 0)}
+
+
+def _check_order(db: Session, order_id: int | None):
+    if order_id is not None and not db.get(Order, order_id):
+        raise HTTPException(422, "Order not found")
 
 
 @router.get("/folders")
-def folders(db: Session = Depends(get_db, scope="function"), _=Depends(require(M))):
-    return [{"id": f.id, "path": f.path, "is_active": f.is_active, "last_scan_at": f.last_scan_at,
-             "last_scan_error": f.last_scan_error, "exists_now": os.path.isdir(f.path)} for f in db.scalars(select(DrawingFolder))]
+def folders(order_id: int | None = None, db: Session = Depends(get_db, scope="function"), _=Depends(require(M))):
+    from sqlalchemy import func
+    counts = dict(db.execute(select(DrawingFile.folder_id, func.count()).where(DrawingFile.status == "active").group_by(DrawingFile.folder_id)).all())
+    q = select(DrawingFolder).order_by(DrawingFolder.id)
+    if order_id is not None:
+        q = q.where(DrawingFolder.order_id == order_id)
+    return [_folder_out(db, f, counts) for f in db.scalars(q)]
+
+
+@router.get("/folders/policy")
+def folder_policy(_=Depends(require(M))):
+    roots = svc.allowed_roots()
+    return {"restricted": bool(roots), "approved_roots": roots,
+            "note": "" if roots else "Any folder on the server can be registered. Set DRAWING_ALLOWED_ROOTS in .env to restrict it."}
 
 
 @router.post("/folders", status_code=201)
 def add_folder(body: FolderIn, db: Session = Depends(get_db, scope="function"), user: User = Depends(require(M))):
-    p = Path(body.path).expanduser()
-    if not p.is_dir():
-        raise HTTPException(422, "That folder does not exist on the server computer")
-    path = str(p.resolve())
-    if db.scalar(select(DrawingFolder).where(DrawingFolder.path == path)):
-        raise HTTPException(409, "Folder already registered")
-    f = DrawingFolder(path=path, created_by=user.id)
+    try:
+        path = svc.validate_folder_path(body.path)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    acc = svc.accessibility(path)
+    if acc["state"] not in ("ok", "empty"):
+        raise HTTPException(422, acc["message"])
+    dup = svc.find_duplicate_folder(db, path)
+    if dup:
+        raise HTTPException(409, dup)
+    _check_order(db, body.order_id)
+    f = DrawingFolder(path=path, path_key=svc.path_key(path), label=body.label.strip(), order_id=body.order_id, created_by=user.id,
+                      verify_state=acc["state"], last_verified_at=svc._now())
     db.add(f)
     db.flush()
-    audit(db, user, "drawings.folder_add", "drawing_folder", f.id, {"path": path})
-    return {"id": f.id, "path": f.path}
+    audit(db, user, "drawings.folder_add", "drawing_folder", f.id, {"path": path, "order_id": body.order_id})
+    return {**_folder_out(db, f), "access": acc}
+
+
+@router.patch("/folders/{fid}")
+def edit_folder(fid: int, body: FolderPatch, db: Session = Depends(get_db, scope="function"), user: User = Depends(require(M))):
+    f = db.get(DrawingFolder, fid)
+    if not f:
+        raise HTTPException(404, "Folder not found")
+    fields = body.model_fields_set
+    old = {"path": f.path, "order_id": f.order_id, "label": f.label}
+    rescanned = None
+    if body.path is not None and body.path.strip():
+        try:
+            path = svc.validate_folder_path(body.path)
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        if svc.path_key(path) != (f.path_key or svc.path_key(f.path)):
+            acc = svc.accessibility(path)
+            if acc["state"] not in ("ok", "empty"):
+                raise HTTPException(422, acc["message"])
+            dup = svc.find_duplicate_folder(db, path, exclude_id=f.id)
+            if dup:
+                raise HTTPException(409, dup)
+            f.path, f.path_key = path, svc.path_key(path)
+            db.flush()
+            rescanned = svc.scan_folder(db, f, user)       # renamed / moved folder: identical files keep their identity and links
+    if body.label is not None:
+        f.label = body.label.strip()
+    if "order_id" in fields:
+        _check_order(db, body.order_id)
+        f.order_id = body.order_id
+    if body.is_active is not None:
+        f.is_active = body.is_active
+    audit(db, user, "drawings.folder_edit", "drawing_folder", f.id, {"old": old, "new": {"path": f.path, "order_id": f.order_id, "label": f.label}})
+    return {**_folder_out(db, f), "rescan": rescanned}
+
+
+@router.post("/folders/{fid}/verify")
+def verify_folder(fid: int, db: Session = Depends(get_db, scope="function"), user: User = Depends(require(M))):
+    f = db.get(DrawingFolder, fid)
+    if not f:
+        raise HTTPException(404, "Folder not found")
+    acc = svc.verify_folder(db, f)
+    return {**_folder_out(db, f), "access": acc}
 
 
 @router.delete("/folders/{fid}", status_code=204)
@@ -69,6 +151,16 @@ def deactivate_folder(fid: int, db: Session = Depends(get_db, scope="function"),
         raise HTTPException(404, "Folder not found")
     f.is_active = False          # indexed rows and links stay; nothing is deleted
     audit(db, user, "drawings.folder_deactivate", "drawing_folder", fid, {"path": f.path})
+
+
+@router.get("/orders/{oid}/availability")
+def order_availability(oid: int, db: Session = Depends(get_db, scope="function"), user: User = Depends(require("orders.read"))):
+    """Drawing availability of every part of an order. Workers get states and plain messages only (never server paths or
+    candidate lists); administrators also get the candidates they must choose from."""
+    order = db.get(Order, oid)
+    if not order:
+        raise HTTPException(404, "Order not found")
+    return svc.order_availability(db, order, bool(_perms(user) & {M, "orders.write"}))
 
 
 @router.post("/scan")

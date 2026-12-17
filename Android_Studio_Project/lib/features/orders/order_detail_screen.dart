@@ -273,6 +273,12 @@ class OrderDetailScreen extends StatelessWidget {
                     Text(
                       '${asNum(o['progress_pct'])}%  |  ${asInt(o['completed'])}/${asInt(o['required'])} pieces  |  ${asInt(o['components'])} components',
                     ),
+                    Text(
+                      '${asInt(o['parts_total'])} parts  |  ${asInt(o['bending_parts'])} with bending',
+                      style: const TextStyle(color: Palette.muted),
+                    ),
+                    if (o['received_date'] != null)
+                      Text('Ordered ${asStr(o['received_date'])}', style: const TextStyle(color: Palette.muted)),
                     if (o['expected_delivery'] != null)
                       Text('Due ${asStr(o['expected_delivery'])}', style: const TextStyle(color: Palette.muted)),
                     if (app.can('inventory.write'))
@@ -345,6 +351,11 @@ class _SuborderCard extends StatelessWidget {
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
+                              if (c.bendingRequired)
+                                const Padding(
+                                  padding: EdgeInsets.only(right: 8),
+                                  child: Text('BEND', style: TextStyle(color: Palette.amber, fontSize: 10, fontWeight: FontWeight.w900)),
+                                ),
                               Text('${c.completedQty}/${c.requiredQty}', style: const TextStyle(fontSize: 12)),
                             ],
                           ),

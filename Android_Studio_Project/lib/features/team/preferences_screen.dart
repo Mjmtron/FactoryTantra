@@ -44,12 +44,17 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
       final procs = asMapList(await app.api.get('/processes'));
       if (!mounted) return;
       setState(() {
-        _processes = procs.where((x) => asBool(x['is_enabled'], true)).toList();
-        _primary = p['primary_process_id'] == null ? null : asInt(p['primary_process_id']);
-        _secondary = p['secondary_process_id'] == null ? null : asInt(p['secondary_process_id']);
+        // Enabled processes only, de-duplicated by id (a Dropdown asserts on duplicate item values).
+        final seen = <int>{};
+        _processes = procs.where((x) => asBool(x['is_enabled'], true) && seen.add(asInt(x['id']))).toList();
+        // A saved preference can point at a process that is now disabled/removed. It is not in the dropdown any more,
+        // so keep only ids that still exist - otherwise DropdownButton asserts "exactly one item with value".
+        int? valid(dynamic v) => v == null || !seen.contains(asInt(v)) ? null : asInt(v);
+        _primary = valid(p['primary_process_id']);
+        _secondary = valid(p['secondary_process_id']);
         _other
           ..clear()
-          ..addAll((p['other_process_ids'] as List? ?? []).map(asInt));
+          ..addAll((p['other_process_ids'] as List? ?? []).map(asInt).where(seen.contains));
         _auto = asBool(p['auto_assign_enabled'], true);
         _max.text = '${asInt(p['max_active_tasks'], 5)}';
         _workstation.text = asStr(p['preferred_workstation']);
@@ -93,7 +98,7 @@ class _PreferencesScreenState extends State<PreferencesScreen> {
   Widget _picker(String label, int? value, ValueChanged<int?> onChanged) => Padding(
     padding: const EdgeInsets.only(bottom: 12),
     child: DropdownButtonFormField<int?>(isExpanded: true, 
-      value: value,
+      value: _processes.any((p) => asInt(p['id']) == value) ? value : null,
       decoration: InputDecoration(labelText: label),
       items: [
         const DropdownMenuItem<int?>(value: null, child: Text('None')),

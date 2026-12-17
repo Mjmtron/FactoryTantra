@@ -106,6 +106,12 @@ def seed_defaults(db: Session) -> None:
         if r is not None and "storage.manage" not in {p.code for p in r.permissions}:
             r.permissions = list(r.permissions) + [perms["storage.manage"]]
         db.add(AppSetting(key="grants_v9", value="done"))
+    if not db.get(AppSetting, "grants_v10"):
+        r = db.scalar(select(Role).where(Role.name == "admin"))
+        if r is not None:
+            have = {p.code for p in r.permissions}
+            r.permissions = list(r.permissions) + [perms[c] for c in ("inspection.record", "labels.print") if c not in have]
+        db.add(AppSetting(key="grants_v10", value="done"))
     if not db.scalar(select(Process).limit(1)):
         for i, (n, mach, cons, cx, fin) in enumerate(DEFAULT_PROCESSES, start=1):
             db.add(Process(name=n, default_sequence=i * 10, requires_machine=mach, consumes_material=cons,

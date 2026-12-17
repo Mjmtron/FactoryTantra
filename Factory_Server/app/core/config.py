@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     # v3.0 remote owner desktop access
     web_session_hours: int = 12           # browser sessions end after this long, whatever the activity
     web_require_https: bool = False       # true: browser login is refused over plain http (except localhost). Set true for internet-facing proxies
+    drawing_allowed_roots: str = ""   # v3.1: ';'-separated approved server directories for drawing folders. Empty = any folder an administrator names
+    drawing_check_timeout_s: int = 5  # v3.1: a network share that does not answer within this time is reported "unavailable" instead of hanging
     drawing_scan_minutes: int = 30   # v3.0 background drawing-vault rescan (stat-only; unchanged files are not re-read). 0 disables.
     bcrypt_rounds: int = 12  # password hashing cost; tests lower it for speed. Keep >= 12 in production.
 

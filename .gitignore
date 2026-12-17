@@ -26,3 +26,8 @@ Thumbs.db
 desktop.ini
 # Archives
 *.zip
+
+# Factory Tantra temporary runtime files
+Factory_Server/storage/cache/*
+Factory_Server/storage/tmp/*
+Factory_Server/storage/uploads_tmp/*

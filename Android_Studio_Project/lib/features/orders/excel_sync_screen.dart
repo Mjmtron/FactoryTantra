@@ -28,6 +28,7 @@ class _ExcelSyncScreenState extends State<ExcelSyncScreen> {
   int? _companyId, _templateId;
   List<Map<String, dynamic>> _companies = [], _templates = [];
   Map<String, dynamic>? _preview;
+  String? _bendingDefault; // v3.1: explicit choice when the sheet has no bending column
   ExcelDecisionSet? _decisions;
   String _filter = 'all';
   bool _busy = false;
@@ -91,6 +92,7 @@ class _ExcelSyncScreenState extends State<ExcelSyncScreen> {
         companyId: _companyId,
         defaultSuborder: _sub.text.trim(),
         templateId: _templateId,
+        bendingDefault: _bendingDefault,
       );
       if (!mounted) return;
       setState(() {
@@ -204,6 +206,68 @@ class _ExcelSyncScreenState extends State<ExcelSyncScreen> {
 
   bool _showMapping = false;
 
+  /// v3.1: which column was read as "bending", how many parts need it, and a way to pick another column.
+  Widget _bendingSummary(Map<String, dynamic> summary) {
+    final b = summary['bending'] is Map ? Map<String, dynamic>.from(summary['bending'] as Map) : <String, dynamic>{};
+    final col = b['column']?.toString();
+    final cands = (b['candidates'] is List ? (b['candidates'] as List) : const []).map((e) => asStr((e as Map)['header'])).toList();
+    final headers = (_inspect?['headers'] as List? ?? []).map((e) => e.toString()).where((h) => h.isNotEmpty).toList();
+    final needsChoice = b['needs_choice'] == true;
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: Palette.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: needsChoice || asInt(b['ambiguous']) > 0 ? Palette.orange : Palette.muted.withOpacity(0.3)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(col == null ? 'No bending column found in this sheet.' : 'Bending column: "$col"',
+            style: const TextStyle(fontWeight: FontWeight.w800)),
+        if (col != null)
+          Text('${asInt(b['required'])} need bending  |  ${asInt(b['not_required'])} do not  |  ${asInt(b['ambiguous'])} unclear',
+              style: const TextStyle(fontSize: 12, color: Palette.muted)),
+        if (col == null && asBool(b['needs_default_choice']))
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Nothing is assumed. Choose what to do for the new parts:', style: TextStyle(color: Palette.orange, fontSize: 12)),
+              Wrap(spacing: 8, children: [
+                for (final e in const {'all': 'Bending required for all parts', 'none': 'Bending not required for all parts', 'manual': 'Configure manually'}.entries)
+                  ChoiceChip(
+                    label: Text(e.value),
+                    selected: _bendingDefault == e.key,
+                    onSelected: (_) {
+                      _bendingDefault = e.key;
+                      _runPreview();
+                    },
+                  ),
+              ]),
+            ]),
+          ),
+        if (needsChoice)
+          const Text('More than one column could be the bending column. Pick the right one.', style: TextStyle(color: Palette.orange, fontSize: 12)),
+        if (_file != null && (needsChoice || col == null || cands.length > 1))
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: DropdownButtonFormField<String?>(
+              value: headers.contains(col) ? col : null,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Bending column', isDense: true),
+              items: [
+                const DropdownMenuItem<String?>(value: null, child: Text('None (no bending information)')),
+                for (final h in headers) DropdownMenuItem<String?>(value: h, child: Text(h, overflow: TextOverflow.ellipsis)),
+              ],
+              onChanged: (v) {
+                _mapping['bending'] = v;
+                _runPreview(); // a fresh preview with the chosen column; nothing was written yet
+              },
+            ),
+          ),
+      ]),
+    );
+  }
+
   // ------------------------------------------------------------------------------------------ step 2: review
   static const _cats = ['all', 'new', 'updated', 'unchanged', 'missing', 'ambiguous', 'duplicate', 'error'];
 
@@ -226,6 +290,7 @@ class _ExcelSyncScreenState extends State<ExcelSyncScreen> {
               if (asInt(summary[k[0]]) > 0) Text('${asInt(summary[k[0]])} ${k[1]} change(s)', style: const TextStyle(fontSize: 12, color: Palette.amber)),
           ]),
           for (final e in fileErrors) Text(e, style: const TextStyle(color: Palette.red)),
+          _bendingSummary(summary),
         ]),
       ),
       SingleChildScrollView(
@@ -342,6 +407,7 @@ class _ChangeCardState extends State<_ChangeCard> {
               padding: const EdgeInsets.only(top: 4),
               child: Text('${d.key.toString().replaceAll('_', ' ')}: ${d.value['old'] ?? '-'}  ->  ${d.value['new'] ?? '-'}', style: const TextStyle(fontSize: 13)),
             ),
+          if (c.bending != null) _bendingRow(c, set),
           for (final w in c.warnings) Padding(padding: const EdgeInsets.only(top: 6), child: Text(w, style: const TextStyle(color: Palette.orange, fontSize: 12))),
           for (final e in c.errors) Padding(padding: const EdgeInsets.only(top: 6), child: Text(e, style: const TextStyle(color: Palette.red, fontSize: 12))),
           if (c.options.isNotEmpty) ...[
@@ -374,6 +440,40 @@ class _ChangeCardState extends State<_ChangeCard> {
           ],
         ]),
       ),
+    );
+  }
+
+  /// Excel value -> detected status -> resulting workflow, with a one-tap correction (needed when the value is unclear).
+  Widget _bendingRow(ExcelChange c, ExcelDecisionSet set) {
+    final eff = set.effectiveBending(c);
+    final unclear = eff == 'ambiguous';
+    final shown = (c.bending?['excel_value'] ?? '').toString();
+    final label = unclear ? 'UNCLEAR' : (eff == 'required' ? 'BENDING REQUIRED' : 'BENDING NOT REQUIRED');
+    final color = unclear ? Palette.orange : (eff == 'required' ? Palette.amber : Palette.muted);
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Row(children: [
+        Text('Excel: ${shown.isEmpty ? '(blank)' : shown}', style: const TextStyle(fontSize: 12, color: Palette.muted)),
+        const SizedBox(width: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          decoration: BoxDecoration(color: color.withOpacity(0.18), borderRadius: BorderRadius.circular(8)),
+          child: Text(label, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w800)),
+        ),
+        const Spacer(),
+        PopupMenuButton<String>(
+          tooltip: 'Correct bending',
+          icon: Icon(Icons.edit_outlined, size: 18, color: unclear ? Palette.orange : Palette.muted),
+          onSelected: (v) {
+            set.chooseBending(c.id, v);
+            widget.onChanged();
+          },
+          itemBuilder: (_) => const [
+            PopupMenuItem(value: 'required', child: Text('Bending required')),
+            PopupMenuItem(value: 'not_required', child: Text('Bending not required')),
+          ],
+        ),
+      ]),
     );
   }
 

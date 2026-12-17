@@ -4,6 +4,8 @@ import pytest
 from openpyxl import Workbook, load_workbook
 from tests.conftest import login
 from tests.test_integration import mk_worker, setup_factory, steps_of
+import pytest as _pytest_legacy
+pytestmark = _pytest_legacy.mark.usefixtures("legacy_xp")   # these tests verify the per-piece XP modes
 
 
 @pytest.fixture()
@@ -45,8 +47,9 @@ def test_task_assignment_and_completion_notify_right_people(client, H, F):
     uid, wh, st = design_some(client, H, F)
     assert any(n["kind"] == "task_assigned" for n in client.get("/notifications", headers=wh).json())
     client.post(f"/tasks/{st['id']}/progress", headers=wh, json={"completed": 6})
-    assert any(n["kind"] == "task_completed" for n in client.get("/notifications", headers=H["admin"]).json())
-    assert not any(n["kind"] == "task_completed" for n in client.get("/notifications", headers=wh).json())  # role-based
+    # v3.1: one part of a 10-part stage finished -> ONE grouped "stage_progress" notice (a full stage sends "task_completed")
+    assert any(n["kind"] in ("task_completed", "stage_progress") for n in client.get("/notifications", headers=H["admin"]).json())
+    assert not any(n["kind"] in ("task_completed", "stage_progress") for n in client.get("/notifications", headers=wh).json())  # role-based
 
 
 def test_deadline_scan_notifies_once(client, H, F):

@@ -25,6 +25,7 @@ from app.services import components as comps_svc
 from app.services import inventory as inv
 from app.services import sheets as sh
 from app.services import workflow as wf
+from app.services.bending import BENDING_SYNONYMS, detect_bending_column, normalize_bending, workflow_label
 from app.services.audit import audit
 from app.services.production import recompute_component, recompute_order_status
 
@@ -34,7 +35,7 @@ FIELD_LABELS = {
     "order_number": "Order Number", "suborder_number": "Sub-order Number", "part_number": "Part Number",
     "part_name": "Part Name", "description": "Description", "quantity": "Quantity", "material": "Material",
     "grade": "Grade", "thickness": "Thickness", "sheet_size": "Sheet Size", "drawing_number": "Drawing Number",
-    "drawing_revision": "Drawing Revision", "component_id": "Component ID", "company": "Company"}
+    "drawing_revision": "Drawing Revision", "component_id": "Component ID", "company": "Company", "bending": "Bending"}
 REQUIRED = ["order_number", "suborder_number", "part_name", "quantity"]
 SYNONYMS = {
     "order_number": ["ordernumber", "orderno", "order", "ordernum", "ponumber", "pono", "po"],
@@ -52,7 +53,8 @@ SYNONYMS = {
     "drawing_number": ["drawingnumber", "drawingno", "drgno", "drawing", "dwgno", "dwg", "drg", "drgnumber", "drawingnum"],
     "drawing_revision": ["drawingrevision", "revision", "rev", "drgrev", "revno"],
     "component_id": ["componentid", "internalid", "internalcomponentid", "tantraid"],
-    "company": ["company", "customer", "client", "customername"]}
+    "company": ["company", "customer", "client", "customername"],
+    "bending": BENDING_SYNONYMS}
 SPEC_FIELDS = ("material", "grade", "thickness", "sheet_size")
 OPTIONS_DEFAULT = {"match_rules": ["id", "part_number"], "detect_missing": True, "missing_scope": "suborders_in_file"}
 
@@ -119,7 +121,12 @@ def meta_order_number(meta: dict) -> str:
     return ""
 
 
-def suggest_mapping(headers: list[str]) -> dict[str, str | None]:
+def detect_bending(headers: list[str], body: list[tuple[int, list]] | None = None) -> dict:
+    """Which column says whether a part needs bending (see services/bending.py). Looks at header names AND at the values."""
+    return detect_bending_column(headers, body or [])
+
+
+def suggest_mapping(headers: list[str], body: list[tuple[int, list]] | None = None) -> dict[str, str | None]:
     """canonical field -> the file's header that most likely holds it (None when nothing fits). Synonyms are tried in
     priority order, so an explicit 'Part Name' wins over a generic 'Description'."""
     out, used = {}, set()
@@ -134,6 +141,8 @@ def suggest_mapping(headers: list[str]) -> dict[str, str | None]:
             used.add(pick)
     if not out["description"]:  # a 'Description' column that was not needed as the part name is the description
         out["description"] = next((h for h in headers if h and h not in used and norm(h) == "description"), None)
+    # bending: any customer wording ("Bend Required", "Bending Y/N" ...); a bend-angle / radius column is refused by its values
+    out["bending"] = detect_bending(headers, body)["column"]
     return out
 
 
@@ -142,18 +151,19 @@ def template_xlsx() -> bytes:
     ws = wb.active
     ws.title = "Components"
     cols = ["Order Number", "Sub-order Number", "Part Number", "Part Name", "Description", "Quantity", "Material", "Grade",
-            "Thickness", "Sheet Size", "Drawing Number", "Drawing Revision", "Component ID", "Company"]
+            "Thickness", "Sheet Size", "Drawing Number", "Drawing Revision", "Component ID", "Company", "Bending"]
     ws.append(cols)
-    ws.append(["105", "105-A", "P001", "Main Body", "Cabinet main body", 10, "SS", "304", 2, "4 x 8", "DWG-105-01", "A", None, "Company X"])
-    ws.append(["105", "105-A", "P002", "Side Panel", "", 20, "MS", "Standard", 1.5, "5 x 10", "DWG-105-02", "B", None, "Company X"])
+    ws.append(["105", "105-A", "P001", "Main Body", "Cabinet main body", 10, "SS", "304", 2, "4 x 8", "DWG-105-01", "A", None, "Company X", "Yes"])
+    ws.append(["105", "105-A", "P002", "Side Panel", "", 20, "MS", "Standard", 1.5, "5 x 10", "DWG-105-02", "B", None, "Company X", "No"])
     notes = wb.create_sheet("Instructions")
     for line in ["Order Number, Sub-order Number, Part Name and Quantity are required. One order per file.",
                  "Part Number is the customer's part number: it is how re-uploaded revisions find the same component.",
                  "Component ID is optional; leave it blank unless you exported the sheet from Factory Tantra.",
                  "Material = SS / MS / Aluminium / Copper / Brass / GI (or a custom material). Grade = 304 / 316 / Standard ...",
                  "Thickness in mm. Sheet Size: 4 x 8 or 5 x 10 (feet), or custom millimetres such as 1000 x 2000.",
-                 "Blank cells on an existing component mean 'leave unchanged'.",
-                 "Company is only needed when the order does not exist yet."]:
+                 "Blank cells on an existing component mean 'leave unchanged' - EXCEPT in the Bending column, where a blank cell means 'bending not required'.",
+                 "Company is only needed when the order does not exist yet.",
+                 "Bending (optional): Yes / Y / 1 / Bend = bending needed; No / N / 0 / blank = not needed. Headings such as Bending, Bend, Bending Required, Required Bending or Bend Required work. If the file has no bending column the app asks you to choose all / none / manual."]:
         notes.append([line])
     buf = io.BytesIO()
     wb.save(buf)
@@ -261,6 +271,17 @@ def parse_rows(db: Session, headers: list[str], body: list[tuple[int, list]], ma
                 r["qty"] = int(qf)
             except (TypeError, ValueError):
                 errs.append("Quantity must be a positive whole number")
+        if "bending" in idx:        # v3.1: per-part bending decision straight from the sheet; unclear values are flagged, never guessed
+            raw = cell("bending")
+            b = normalize_bending(raw)
+            r["bending"] = {"raw": "" if raw is None else str(raw), "status": b["status"], "blank": b["blank"]}
+            if b["required"] is not None:
+                r["bending_required"] = b["required"]
+        elif defaults.get("bending_default") in ("all", "none"):
+            # v3.1: the sheet has NO bending column and the user explicitly chose what that means for new parts
+            req = defaults["bending_default"] == "all"
+            r["bending"] = {"raw": "", "status": "required" if req else "not_required", "blank": False, "from_default": True}
+            r["bending_required"] = req
         mat = None
         if cell("material") is not None or cell("grade") is not None:
             try:
@@ -299,7 +320,7 @@ def snapshot(c: Component) -> dict:
             "sheet_len": str(c.sheet_length_mm) if c.sheet_length_mm is not None else None,
             "sheet_wid": str(c.sheet_width_mm) if c.sheet_width_mm is not None else None,
             "drawing_number": c.drawing_number, "drawing_revision": c.drawing_revision, "part_number": c.part_number,
-            "suborder": c.suborder.suborder_number, "lifecycle": c.lifecycle}
+            "suborder": c.suborder.suborder_number, "lifecycle": c.lifecycle, "bending_required": c.bending_required}
 
 
 def base_hash(c: Component) -> str:
@@ -351,7 +372,19 @@ def diff_row(db: Session, c: Component, r: dict) -> dict:
         d["part_number"] = {"old": c.part_number, "new": r["part_number"]}
     if r["sub"] and r["sub"] != c.suborder.suborder_number:
         d["suborder"] = {"old": c.suborder.suborder_number, "new": r["sub"]}
+    b = r.get("bending") or {}
+    # v3.1 rule: in a sheet that HAS a bending column an empty cell means "bending NOT required" (same as No / 0). A choice made
+    # for a sheet without the column (from_default) only applies to NEW parts, never to parts that already exist.
+    if "bending_required" in r and not b.get("from_default") and r["bending_required"] != c.bending_required:
+        if not r["bending_required"] and bending_started(c):
+            pass        # never switch off a bending step that is already under way; _compare explains why
+        else:
+            d["bending"] = {"old": workflow_label(c.bending_required), "new": workflow_label(r["bending_required"])}
     return d
+
+
+def bending_started(c: Component) -> bool:
+    return any(s.is_enabled and wf._is_bending_step(s) and wf.has_production(s) for s in c.steps)
 
 
 def manufacturing_state(db: Session, c: Component) -> dict:
@@ -451,6 +484,7 @@ def analyse(db: Session, rows: list[dict], options: dict, default_company_id: in
                 ch["warnings"].append("No material given: stock cannot be reserved for this component until one is set")
             elif "thickness" not in r:
                 ch["warnings"].append("No thickness given: material reservation / stock check is skipped until the thickness is set")
+            _flag_unclear_bending(ch, r)
             continue  # category stays 'new'
         if comp.id in matched:
             ch["category"] = "duplicate"
@@ -458,6 +492,7 @@ def analyse(db: Session, rows: list[dict], options: dict, default_company_id: in
             continue
         matched[comp.id] = r["row"]
         _compare(db, ch, comp, r)
+        _flag_unclear_bending(ch, r)
     info["matched_ids"] = set(matched)
     # ---- components missing from the revised file
     if order and opts["detect_missing"]:
@@ -474,6 +509,19 @@ def analyse(db: Session, rows: list[dict], options: dict, default_company_id: in
                                 errors=[], needs_decision=False, options=["keep", "review", "cancel", "move"], resolution="keep",
                                 base=base_hash(c), state=manufacturing_state(db, c)))
     return info, changes
+
+
+def _flag_unclear_bending(ch: dict, r: dict) -> None:
+    """A bending cell that is not clearly yes or no is never interpreted silently: the row waits for the user's choice."""
+    b = r.get("bending") or {}
+    if b.get("status") != "ambiguous" or ch["category"] in ("error", "duplicate"):
+        return
+    ch["warnings"].append(f"Bending value '{b.get('raw', '')}' is not clear (use Yes/No). Choose Required or Not required for this part.")
+    ch["needs_decision"] = True
+    if ch["category"] == "unchanged":
+        ch["category"] = "updated"
+    if not ch.get("options"):
+        ch["options"] = ["apply", "skip"]
 
 
 def _compare(db: Session, ch: dict, comp: Component, r: dict) -> None:
@@ -513,6 +561,10 @@ def _compare(db: Session, ch: dict, comp: Component, r: dict) -> None:
             ch["warnings"].append("Existing material reservations for this component will be released - re-check stock afterwards.")
     if "suborder" in ch["diffs"]:
         ch["warnings"].append(f"Component moves from sub-order {ch['diffs']['suborder']['old']} to {ch['diffs']['suborder']['new']}.")
+    rb = (ch.get("data") or {}).get("bending_required")
+    if rb is False and bending_started(comp):
+        ch["warnings"].append("Excel says bending is not required, but bending has already started on this part. "
+                              "The bending requirement is left unchanged.")
     # "apply" = take every change; "set_to_completed" = take every change but clamp the quantity to what is already produced
     ch["options"] = ["set_to_completed", "skip"] if qty_below else ["apply", "skip"]
     ch["needs_decision"] = qty_below or spec_started
@@ -527,7 +579,30 @@ def summarise(info: dict, changes: list[dict]) -> dict:
             "errors": errors, "quantity_changes": kinds("quantity"), "material_changes": kinds("material"), "grade_changes": kinds("grade"),
             "thickness_changes": kinds("thickness"), "sheet_size_changes": kinds("sheet_size"), "drawing_changes": kinds("drawing"),
             "pending_decisions": sum(1 for c in changes if c.get("needs_decision")),
-            "can_apply": errors == 0 and cnt("duplicate") == 0, "file_errors": info["errors"], "rows": len(changes)}
+            "can_apply": errors == 0 and cnt("duplicate") == 0 and not _needs_bending_choice(info, changes), "file_errors": info["errors"], "rows": len(changes),
+            "bending_changes": kinds("bending"), "bending": _bending_summary(info, changes)}
+
+
+def _needs_bending_choice(info: dict, changes: list[dict]) -> bool:
+    det = info.get("bending") or {}
+    return bool(not det.get("mapped") and not det.get("default") and any(c["category"] == "new" for c in changes))
+
+
+def _bending_summary(info: dict, changes: list[dict]) -> dict:
+    live = [c for c in changes if c["category"] not in ("error", "duplicate", "missing") and (c.get("data") or {}).get("bending")]
+    st = lambda k: sum(1 for c in live if c["data"]["bending"]["status"] == k)
+    det = info.get("bending") or {}
+    no_col = not det.get("mapped")
+    new_parts = sum(1 for c in changes if c["category"] == "new")
+    return {"column": det.get("mapped"), "needs_choice": bool(det.get("needs_choice")),
+            "no_column": no_col, "default": det.get("default"),
+            # v3.1: a sheet without a bending column must not be guessed: the user picks all / none / manual before importing
+            "needs_default_choice": bool(no_col and new_parts and not det.get("default")),
+            "default_options": ["all", "none", "manual"] if no_col else [],
+            "total_parts": len(live) if live else new_parts,
+            "candidates": [{"header": c["header"], "sample": c["sample"], "score": c["score"]} for c in det.get("candidates", [])],
+            "rejected": det.get("rejected", []), "required": st("required"), "not_required": st("not_required"),
+            "ambiguous": st("ambiguous")}
 
 
 # ------------------------------------------------------------------------------------------ sessions
@@ -536,12 +611,20 @@ def create_preview(db: Session, user: User, filename: str, data: bytes, mapping:
     headers, body, meta, header_row = read_table(filename, data)
     if not body:
         raise HTTPException(422, "The file has a header but no data rows")
-    mp = {k: (v or None) for k, v in (mapping or suggest_mapping(headers)).items()}
+    bend = detect_bending(headers, body)
+    mp = {k: (v or None) for k, v in (mapping or suggest_mapping(headers, body)).items()}
+    if "bending" not in mp:                      # a mapping sent without a bending entry: still look for the column
+        mp["bending"] = bend["column"]
     order_default = (order_number or meta_order_number(meta)).strip()
-    rows = parse_rows(db, headers, body, mp, {"order": order_default, "sub": default_suborder.strip()})
+    bdef = (options or {}).get("bending_default")
+    if bdef not in (None, "all", "none", "manual"):
+        raise HTTPException(422, "bending_default must be all, none or manual")
+    rows = parse_rows(db, headers, body, mp, {"order": order_default, "sub": default_suborder.strip(),
+                                              "bending_default": bdef if not mp.get("bending") else None})
     opts = OPTIONS_DEFAULT | (options or {}) | {"sheet_info": meta, "header_row": header_row,
                                                "order_from": "column" if mp.get("order_number") else "form" if order_number else "sheet header" if order_default else ""}
     info, changes = analyse(db, rows, opts, default_company_id)
+    info["bending"] = {**bend, "mapped": mp.get("bending"), "default": bdef}
     summary = summarise(info, changes)
     sha = hashlib.sha256(data).hexdigest()
     sess = ExcelImportSession(filename=filename, sha256=sha, status="previewed", order_number=info["order_number"], mapping=mp,
@@ -578,7 +661,19 @@ def change_out(c: ExcelImportChange) -> dict:
             "name": c.name, "diffs": c.diffs, "warnings": c.warnings, "errors": c.errors, "needs_decision": c.needs_decision,
             "options": c.options, "resolution": c.resolution, "resolution_reason": c.resolution_reason,
             "target_suborder_id": c.target_suborder_id, "link_component_id": c.link_component_id, "data": data,
-            "manufacturing": (c.data or {}).get("_state")}
+            "manufacturing": (c.data or {}).get("_state"), "bending": bending_view(c)}
+
+
+def bending_view(c: ExcelImportChange) -> dict | None:
+    """What the preview shows per row: the cell as typed, how it was read, and the resulting route."""
+    d = c.data or {}
+    b, ov = d.get("bending"), d.get("_bending_override")
+    if not b and not ov:
+        return None
+    status = {"required": "required", "not_required": "not_required"}.get(ov) or (b or {}).get("status", "not_required")
+    return {"excel_value": (b or {}).get("raw", ""), "status": status, "corrected": bool(ov),
+            "workflow": "Needs your decision" if status == "ambiguous" else workflow_label(status == "required"),
+            "change": (c.diffs or {}).get("bending")}
 
 
 def session_out(s: ExcelImportSession, changes: list[ExcelImportChange] | None = None) -> dict:
@@ -668,6 +763,8 @@ def apply_row_update(db: Session, comp: Component, r: dict, user: User, sid: int
         db.refresh(comp)
     if d:
         comps_svc.apply_component_changes(db, comp, d)
+    if "bending" in diffs:
+        wf.set_bending(db, comp, bool(r["bending_required"]), user, source="excel" if source == "excel" else "manual")
     try:
         db.flush()
     except Exception as e:  # unique part number inside a sub-order etc.
@@ -692,7 +789,13 @@ def _create_component(db: Session, order: Order, r: dict, user: User, template_i
     except Exception as e:
         raise HTTPException(409, f"Cannot add {r['name']}: {str(e.__cause__ or e)[:160]}")
     wf.build_default_workflow(db, c, user, None, template_id)
-    audit(db, user, "component.excel_create", "component", c.id, {"name": c.name, "part_number": c.part_number})
+    if "bending_required" in r:
+        if r["bending_required"] != c.bending_required:
+            wf.set_bending(db, c, r["bending_required"], user, source="excel")
+        else:
+            c.bending_source = "excel"
+    audit(db, user, "component.excel_create", "component", c.id, {"name": c.name, "part_number": c.part_number,
+                                                                  "bending_required": c.bending_required})
     return c
 
 
@@ -707,14 +810,31 @@ def _cancel_component(db: Session, comp: Component, user: User, reason: str, sid
     audit(db, user, "component.cancel", "component", comp.id, {"reason": reason, "via": "excel"})
 
 
+def _row_for_apply(data: dict) -> dict:
+    """The stored Excel row, with the user's bending correction (if any) applied on top."""
+    r = dict(data)
+    ov = r.pop("_bending_override", None)
+    if ov:
+        r["bending_required"] = ov == "required"
+        r["bending"] = {**(r.get("bending") or {"raw": ""}), "status": ov, "blank": False, "corrected": True}
+    return r
+
+
 def set_decisions(db: Session, sess: ExcelImportSession, changes: list[ExcelImportChange], decisions: list[dict]) -> None:
     by_id = {c.id: c for c in changes}
     for d in decisions:
         c = by_id.get(d.get("change_id"))
         if not c:
             raise HTTPException(422, f"Unknown change id {d.get('change_id')}")
+        bnd = d.get("bending") or None
+        if bnd not in (None, "required", "not_required"):
+            raise HTTPException(422, f"Row {c.row_no or c.name}: bending must be 'required' or 'not_required'")
         res = d.get("resolution")
-        if res not in (c.options or []):
+        if not res and bnd:      # only the bending was corrected: keep the row's own resolution (an undecided row is applied)
+            res = "apply" if c.resolution == "pending" and "apply" in (c.options or []) else c.resolution
+        if bnd:
+            c.data = {**(c.data or {}), "_bending_override": bnd}
+        if res not in (c.options or []) and not (bnd and res == c.resolution):
             raise HTTPException(422, f"Row {c.row_no or c.name}: '{res}' is not allowed (choose one of {', '.join(c.options or []) or 'none'})")
         if res == "cancel" and len((d.get("reason") or "").strip()) < 3:
             raise HTTPException(422, f"{c.name}: a reason is required to cancel a component")
@@ -738,6 +858,11 @@ def apply_session(db: Session, user: User, sid: int, decisions: list[dict], note
         raise HTTPException(422, "This file has errors or duplicate rows; fix the Excel file and upload it again")
     changes = list(db.scalars(select(ExcelImportChange).where(ExcelImportChange.session_id == sid).order_by(ExcelImportChange.id)))
     set_decisions(db, sess, changes, decisions)
+    unclear = [c for c in changes if c.resolution not in ("skip", "none", "keep") and (c.data or {}).get("bending", {}).get("status") == "ambiguous"
+               and not (c.data or {}).get("_bending_override")]
+    if unclear:
+        raise HTTPException(422, "Bending is unclear for: " + "; ".join(
+            f"row {c.row_no} {c.name} ('{c.data['bending'].get('raw', '')}')" for c in unclear) + " - choose Required or Not required")
     pend = [c for c in changes if c.resolution == "pending"]
     if pend:
         raise HTTPException(422, "Decisions are required for: " + "; ".join(f"row {c.row_no or '-'} {c.name} ({', '.join(c.options)})" for c in pend))
@@ -770,7 +895,7 @@ def apply_session(db: Session, user: User, sid: int, decisions: list[dict], note
     sess.order_id = order.id
     done = {"new": 0, "updated": 0, "skipped": 0, "kept": 0, "reviewed": 0, "cancelled": 0, "moved": 0, "reactivated": 0, "unchanged": 0}
     for c in changes:
-        r, res = c.data or {}, c.resolution
+        r, res = _row_for_apply(c.data or {}), c.resolution
         if c.category == "unchanged":
             done["unchanged"] += 1
         elif res == "skip":

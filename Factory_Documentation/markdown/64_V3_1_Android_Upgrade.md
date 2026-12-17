@@ -1,0 +1,8 @@
+# 64. Android (Flutter) upgrade to V3.1
+
+Unzip `Factory_Tantra_V3.1_Android_Studio.zip`, then `tool/bootstrap` (generates `android/`), `flutter pub get`, `flutter analyze`, `flutter test`, `flutter build apk --release`. **No new package** was added (`path_provider`, `share_plus`, `mobile_scanner` were already present).
+New / changed files: `lib/core/v31/v31_api.dart`; `lib/features/orders/{order_board_screen,order_stage_screen,part_scan_screen}.dart`; `scan_screen.dart` (accepts `TANTRA:L:` labels); `excel_sync_screen.dart` + `core/v21/v21_api.dart` (bending default chips);
+`home_shell.dart` ("Board" tab for everyone with `orders.read`); `core/network/api_client.dart` (`postBytes`); `features/team/preferences_screen.dart` (replaced by the supplied file, verbatim); `test/v31_order_api_test.dart`.
+**Not verified:** the Flutter SDK could not be installed in the build environment, so `flutter pub get / analyze / test / build apk` were NOT run. The new files were parsed with the real Dart parser (syntax OK) and their server calls are covered by the server tests, but expect a few analyzer fixes on the first compile. Report them and they are quick to fix.
+
+**Fix after first real build (user report):** `part_scan_screen.dart` referenced `ComponentInfoScreen` without importing it (compile error). VIEW DRAWING now calls `openComponentDrawings(context, id)` from `drawing_viewer_screen.dart`. The other helper symbols used by the new screens were then checked against the project (SectionCard, ErrorView, runGuarded, confirmDialog, toast, Palette colours, asDouble, AppState.can, Share.shareXFiles) and match.

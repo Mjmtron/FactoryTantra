@@ -189,7 +189,8 @@ def test_running_order_with_production_must_be_cancelled_then_archived_and_resto
     assert client.delete(f"/orders/{oid}", headers=H["admin"]).status_code == 409
     assert client.patch(f"/orders/{oid}", headers=H["admin"], json={"status": "cancelled"}).status_code == 200
     r = client.delete(f"/orders/{oid}", headers=H["admin"], params={"reason": "customer withdrew"}).json()
-    assert r == {"deleted": False, "archived": True, "order_number": "1001"}
+    assert {k: r[k] for k in ("deleted", "archived", "order_number")} == {"deleted": False, "archived": True, "order_number": "1001"}
+    assert r["kept_because"] == ["production history"]       # v3.1: the response says WHY it was kept
     assert oid not in [o["id"] for o in client.get("/orders", headers=H["admin"]).json()]
     assert oid in [o["id"] for o in client.get("/orders", headers=H["admin"], params={"status": "removed"}).json()]
     assert client.get("/tasks/mine", headers=eh).json() == []                         # hidden from the employee

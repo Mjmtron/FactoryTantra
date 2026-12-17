@@ -32,14 +32,18 @@ def template(_=Depends(require("orders.import"))):
 async def inspect(file: UploadFile = File(...), _=Depends(require("orders.import"))):
     """Read the header row and suggest the column mapping, so customers with different Excel layouts can still import."""
     headers, body, meta, header_row = X.read_table(file.filename or "", await _read(file))
-    sug = X.suggest_mapping(headers)
+    sug = X.suggest_mapping(headers, body)
+    bend = X.detect_bending(headers, body)
     order = X.meta_order_number(meta)
     # fields a sheet may legitimately lack: order/sub-order (taken from the sheet header or the upload form)
     lacking = [f for f in X.REQUIRED if not sug.get(f) and not (f in ("order_number", "suborder_number") and order)]
     return {"headers": headers, "header_row": header_row, "rows": len(body), "sheet_info": meta, "suggested_order_number": order,
             "suggested_mapping": sug, "fields": X.FIELD_LABELS, "required": X.REQUIRED, "unmapped_required": lacking,
             "identity": "part_number" if sug.get("part_number") else "drawing_number" if sug.get("drawing_number") else "none",
-            "sample": [r for _, r in body[:3]]}
+            "sample": [r for _, r in body[:3]],
+            # v3.1: the column that says whether a part needs bending; when several columns qualify the app lets the user pick
+            "bending": {"column": bend["column"], "needs_choice": bend["needs_choice"], "rejected": bend["rejected"],
+                        "candidates": [{"header": c["header"], "sample": c["sample"], "filled": c["filled"]} for c in bend["candidates"]]}}
 
 
 @router.post("/preview", status_code=201)
@@ -77,9 +81,10 @@ def get_session(sid: int, db: Session = Depends(get_db, scope="function"), _=Dep
 
 class Decision(BaseModel):
     change_id: int
-    resolution: str
+    resolution: str = ""                 # may be left empty when the decision only corrects the bending status
     reason: str = ""
     target_suborder_id: int | None = None
+    bending: str | None = None           # "required" | "not_required": the user's correction of the bending status of this row
 
 
 class ApproveIn(BaseModel):

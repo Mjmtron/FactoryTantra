@@ -3,11 +3,11 @@ from datetime import timedelta
 from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 from app.api.deps import require
 from app.core.db import get_db
 from app.models import (Company, Component, ComponentProcess, Material, Order, Suborder, User, WorkflowHistory)
-from app.schemas.orders import (RequirementIn, AddStepIn, ComponentIn, ComponentPatch, CompanyIn, CompanyPatch, DuplicateIn, EnableIn,
+from app.schemas.orders import (BendingIn, RequirementIn, AddStepIn, ComponentIn, ComponentPatch, CompanyIn, CompanyPatch, DuplicateIn, EnableIn,
                                 OrderIn, OrderPatch, OverrideIn, ReorderIn, ReserveIn, SuborderIn, SuborderPatch)
 from app.services import inventory as inv
 from app.services import workflow as wf
@@ -43,15 +43,35 @@ def comp_out(c: Component, steps: bool = False) -> dict:
            "progress_pct": round(100 * min(c.completed_qty, eff) / eff, 1) if eff else 100.0,
            "delivery_date": c.delivery_date, "priority": c.priority, "part_number": c.part_number,
            "drawing_revision": c.drawing_revision, "description": c.description, "lifecycle": c.lifecycle,
-           "sheet_length_mm": c.sheet_length_mm, "sheet_width_mm": c.sheet_width_mm}
+           "sheet_length_mm": c.sheet_length_mm, "sheet_width_mm": c.sheet_width_mm,
+           "bending_required": c.bending_required, "bending_source": c.bending_source,
+           "bending_label": "BENDING REQUIRED" if c.bending_required else "BENDING NOT REQUIRED"}
     if steps:
         out["steps"] = [step_out(s) for s in sorted(c.steps, key=lambda s: s.sequence)]
+        out.update(part_state(c))
     return out
 
 
-def order_comps(db: Session, order_id: int) -> list[Component]:
-    return db.scalars(select(Component).join(Suborder).where(Suborder.order_id == order_id)
-                      .order_by(Suborder.id, Component.id)).unique().all()
+def part_state(c: Component) -> dict:
+    """The part's own route and where it stands: workflow = names of its enabled steps in order; current_stage = the first one
+    that is not completed (None when the whole route is done); status_label = a one-line summary for lists."""
+    route = wf.enabled_steps(c)
+    cur = next((s for s in route if s.status != "completed"), None)
+    if cur is None:
+        label = "Completed" if route else "No workflow"
+    elif cur.status in ("not_started", "assigned") and cur is route[0] and not any(s.completed_qty for s in route):
+        label = "Not started"
+    else:
+        label = f"{cur.process.name}: {cur.status.replace('_', ' ')}"
+    return {"workflow": [s.process.name for s in route], "current_stage": cur.process.name if cur else None,
+            "status_label": label}
+
+
+def order_comps(db: Session, order_id: int, with_steps: bool = False) -> list[Component]:
+    q = select(Component).join(Suborder).where(Suborder.order_id == order_id).order_by(Suborder.id, Component.id)
+    if with_steps:
+        q = q.options(selectinload(Component.steps))
+    return db.scalars(q).unique().all()
 
 
 def progress(comps: list[Component]) -> dict:
@@ -63,11 +83,17 @@ def progress(comps: list[Component]) -> dict:
 
 
 def order_out(db: Session, o: Order, detail: bool = False) -> dict:
-    comps = order_comps(db, o.id)
+    comps = order_comps(db, o.id, with_steps=detail)
     out = {"id": o.id, "order_number": o.order_number, "company_id": o.company_id, "company": o.company.name,
            "received_date": o.received_date, "expected_delivery": o.expected_delivery, "archived": o.archived_at is not None, "priority": o.priority,
            "category": o.category, "description": o.description, "status": o.status, **progress(comps)}
     if detail:
+        # v3.1: the ORDER is the unit of work; parts are its components. One consolidated progress, one list of parts,
+        # each part carrying its own bending decision and route.
+        live = [c for c in comps if c.lifecycle != "cancelled"]
+        out["parts_total"] = len(live)
+        out["bending_parts"] = sum(1 for c in live if c.bending_required)
+        out["parts"] = [{**comp_out(c, steps=True), "suborder_number": c.suborder.suborder_number} for c in comps]
         out["suborders"] = []
         for s in o.suborders:
             sc = [c for c in comps if c.suborder_id == s.id]
@@ -228,12 +254,16 @@ def create_component(sid: int, body: ComponentIn, db: Session = Depends(get_db, 
                      u: User = Depends(require("orders.write"))):
     sub = _get(db, Suborder, sid, "Suborder")
     _validate_component_refs(db, body)
-    d = body.model_dump(exclude={"process_ids", "template_id"})
+    d = body.model_dump(exclude={"process_ids", "template_id", "bending_required"})
     d["delivery_date"] = d["delivery_date"] or sub.delivery_date or sub.order.expected_delivery
     c = Component(suborder_id=sub.id, **d)
     db.add(c)
     db.flush()
     wf.build_default_workflow(db, c, u, body.process_ids, body.template_id)
+    if body.bending_required is not None and body.bending_required != c.bending_required:
+        wf.set_bending(db, c, body.bending_required, u, source="manual")
+    elif body.bending_required is not None:
+        c.bending_source = "manual"
     db.refresh(c)
     audit(db, u, "component.create", "component", c.id)
     emit(db, "order.updated", {"order_id": sub.order_id}, permission="orders.read")
@@ -319,6 +349,19 @@ def set_requirement(cid: int, step_id: int, body: RequirementIn, db: Session = D
     return comp_out(c, steps=True)
 
 
+@router.put("/components/{cid}/bending")
+def set_part_bending(cid: int, body: BendingIn, db: Session = Depends(get_db, scope="function"),
+                     u: User = Depends(require("workflow.configure"))):
+    """Switch bending on/off for ONE part. Other parts of the order are never touched; completed work and history are kept;
+    a bending step that has already started cannot be switched off (409)."""
+    c = _get(db, Component, cid, "Component")
+    res = wf.set_bending(db, c, body.required, u, source="manual", reason=body.reason)
+    audit(db, u, "component.bending", "component", c.id, {"required": body.required, "changed": res["changed"], "reason": body.reason})
+    emit(db, "workflow.changed", {"component_id": c.id}, permission="orders.read")
+    db.refresh(c)
+    return {**comp_out(c, steps=True), "changed": res["changed"], "warnings": res["warnings"]}
+
+
 @router.post("/components/{cid}/workflow/steps/{step_id}/override")
 def override_step(cid: int, step_id: int, body: OverrideIn, db: Session = Depends(get_db, scope="function"),
                   u: User = Depends(require("workflow.override"))):
@@ -392,7 +435,8 @@ def duplicate_order(oid: int, body: DuplicateIn, db: Session = Depends(get_db, s
                     if body.quantity_multiplier else c.required_qty
             nc = Component(suborder_id=ns.id, name=c.name, drawing_number=c.drawing_number, material_id=c.material_id,
                            thickness_mm=c.thickness_mm, length_mm=c.length_mm, width_mm=c.width_mm, required_qty=qty,
-                           delivery_date=shifted(c.delivery_date), priority=c.priority)
+                           delivery_date=shifted(c.delivery_date), priority=c.priority,
+                           bending_required=c.bending_required, bending_source=c.bending_source)
             db.add(nc)
             db.flush()
             id_map[c.id] = nc.id

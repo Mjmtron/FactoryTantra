@@ -20,6 +20,12 @@ class Notification(Base):
     message_id: Mapped[str | None] = mapped_column(String(36), index=True)
     sender_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
     edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # v3.1 consolidation: notifications about the same (order, stage) share group_key and are updated in place;
+    # (user, event_key) is unique so a replayed event can never notify twice
+    group_key: Mapped[str | None] = mapped_column(String(160))
+    group_count: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    event_key: Mapped[str | None] = mapped_column(String(200))
 
 
 class Attachment(Base):

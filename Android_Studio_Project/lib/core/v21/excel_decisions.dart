@@ -14,7 +14,8 @@ class ExcelChange {
       options = (j['options'] is List ? (j['options'] as List).map((e) => e.toString()).toList() : <String>[]),
       needsDecision = asBool(j['needs_decision']),
       resolution = asStr(j['resolution'], 'none'),
-      diffs = j['diffs'] is Map ? Map<String, dynamic>.from(j['diffs'] as Map) : <String, dynamic>{};
+      diffs = j['diffs'] is Map ? Map<String, dynamic>.from(j['diffs'] as Map) : <String, dynamic>{},
+      bending = j['bending'] is Map ? Map<String, dynamic>.from(j['bending'] as Map) : null;
   final int id;
   final int? row;
   final String category; // new / updated / unchanged / missing / duplicate / ambiguous / error
@@ -27,6 +28,10 @@ class ExcelChange {
   final bool needsDecision;
   final String resolution;
   final Map<String, dynamic> diffs;
+
+  /// v3.1: {excel_value, status: required|not_required|ambiguous, workflow, corrected, change} or null (no bending info).
+  final Map<String, dynamic>? bending;
+  String get bendingStatus => asStr(bending?['status']);
 }
 
 /// The admin's choices, kept on the phone until "Approve". Pure logic: which rows still need a decision and the exact
@@ -37,6 +42,18 @@ class ExcelDecisionSet {
   final Map<int, String> _choice = {};
   final Map<int, String> _reason = {};
   final Map<int, int> _target = {};
+  final Map<int, String> _bending = {}; // changeId -> 'required' | 'not_required'
+
+  /// The user's correction of the bending status of one row. An undecided row is applied with it.
+  void chooseBending(int changeId, String value) {
+    if (value != 'required' && value != 'not_required') throw ArgumentError('bending must be required or not_required');
+    final c = changes.firstWhere((x) => x.id == changeId, orElse: () => throw ArgumentError('unknown change $changeId'));
+    _bending[changeId] = value;
+    if (effective(c) == 'pending' && c.options.contains('apply')) _choice[changeId] = 'apply';
+  }
+
+  /// Bending status the row will have when applied (the user's correction wins over the Excel reading).
+  String effectiveBending(ExcelChange c) => _bending[c.id] ?? c.bendingStatus;
 
   void choose(int changeId, String resolution, {String reason = '', int? targetSuborderId}) {
     final c = changes.firstWhere((x) => x.id == changeId, orElse: () => throw ArgumentError('unknown change $changeId'));
@@ -60,6 +77,12 @@ class ExcelDecisionSet {
     if (p.isNotEmpty) return '${p.length} row(s) need your decision first.';
     for (final c in changes) {
       final r = effective(c);
+      if (c.bendingStatus == 'ambiguous' && !_bending.containsKey(c.id) && r != 'skip' && r != 'none' && r != 'keep') {
+        return 'Choose Required or Not required for the bending of "${c.name}".';
+      }
+    }
+    for (final c in changes) {
+      final r = effective(c);
       if (r == 'cancel' && (_reason[c.id] ?? '').trim().length < 3) return 'Give a reason to cancel "${c.name}".';
       if (r == 'move' && !_target.containsKey(c.id)) return 'Choose the sub-order to move "${c.name}" to.';
     }
@@ -68,12 +91,13 @@ class ExcelDecisionSet {
 
   /// Only rows the admin actually decided are sent; everything else keeps the server's safe default.
   List<Map<String, dynamic>> payload() => [
-    for (final e in _choice.entries)
+    for (final id in {..._choice.keys, ..._bending.keys})
       {
-        'change_id': e.key,
-        'resolution': e.value,
-        if ((_reason[e.key] ?? '').isNotEmpty) 'reason': _reason[e.key],
-        if (_target.containsKey(e.key)) 'target_suborder_id': _target[e.key],
+        'change_id': id,
+        if (_choice.containsKey(id)) 'resolution': _choice[id],
+        if ((_reason[id] ?? '').isNotEmpty) 'reason': _reason[id],
+        if (_target.containsKey(id)) 'target_suborder_id': _target[id],
+        if (_bending.containsKey(id)) 'bending': _bending[id],
       },
   ];
 }
@@ -92,5 +116,6 @@ String previewHeadline(Map<String, dynamic> s) {
   add('ambiguous', 'need matching');
   add('duplicates', 'duplicate');
   add('errors', 'with errors');
+  add('bending_changes', 'bending change(s)');
   return parts.isEmpty ? 'Nothing found in the file' : parts.join('  |  ');
 }

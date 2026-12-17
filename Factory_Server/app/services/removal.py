@@ -11,14 +11,16 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from fastapi import HTTPException
 from sqlalchemy import delete, func, select, update
-from sqlalchemy.exc import DBAPIError, IntegrityError
+import logging
+from sqlalchemy.exc import DBAPIError, IntegrityError, InternalError
 from sqlalchemy.orm import Session
-from app.models import (Attachment, Component, ComponentProcess, Department, DepartmentProcess, Employee, ExcelImportSession,
-                        InventoryItem, InventoryTransaction, Machine, Order, ProductionLog, Suborder, User)
+from app.models import (AnomalyRecord, Attachment, Component, ComponentProcess, Department, DepartmentProcess, Employee, ExcelImportSession,
+                        InventoryItem, InventoryTransaction, Machine, Order, ProductionCorrection, ProductionLog, Suborder, User)
 from app.services import inventory as inv
 from app.services.audit import audit
 from app.services.events import emit
 
+log = logging.getLogger("tantra.removal")
 OPEN_STATUSES = ("open", "in_progress")
 
 
@@ -30,12 +32,32 @@ def _order_has_production(db: Session, order_id: int) -> bool:
                           .join(Suborder, Component.suborder_id == Suborder.id).where(Suborder.order_id == order_id)))
 
 
+def _history_blockers(db: Session, order_id: int, comp_ids: list[int], step_ids: list[int]) -> list[str]:
+    """Records that the data-retention rules forbid erasing (immutable ledgers). Empty list = the order can be erased for good."""
+    out = []
+    if step_ids:
+        if db.scalar(select(func.count()).select_from(ProductionLog).where(ProductionLog.component_process_id.in_(step_ids))):
+            out.append("production history")
+        if db.scalar(select(func.count()).select_from(ProductionCorrection).where(ProductionCorrection.component_process_id.in_(step_ids))):
+            out.append("production corrections")
+        if db.scalar(select(func.count()).select_from(AnomalyRecord).where(AnomalyRecord.component_process_id.in_(step_ids))):
+            out.append("anomaly review records")
+    if db.scalar(select(func.count()).select_from(InventoryTransaction).where(
+            (InventoryTransaction.order_id == order_id) | (InventoryTransaction.component_id.in_(comp_ids or [-1])))):
+        out.append("stock ledger entries")
+    return out
+
+
 def remove_order(db: Session, order: Order, actor: User, reason: str = "") -> dict:
-    """Remove a COMPLETED, CANCELLED or WRONG order.
+    """Remove a COMPLETED, CANCELLED or WRONG order - the order and everything that belongs only to it, in ONE transaction.
     * An order that is still running and already has production recorded must be cancelled first (so nobody removes live work
       by accident).
-    * Without any history the order is erased for good (its number can be typed again).
-    * With history it is archived (status 'removed', hidden everywhere, restorable)."""
+    * Nothing protected points at it   -> ERASED: the order, its sub-orders, parts, workflow steps and their history, pending
+      tasks, task plans, attachments and reservations all go together; its numbers can be typed again. Excel import sessions
+      stay as history with their order link cleared.
+    * Production / stock-ledger history points at it (immutable by design) -> ARCHIVED (status 'removed', hidden everywhere,
+      restorable). The order number AND every sub-order number are released, so a new order can use them immediately.
+    Either way the request is one transaction: any error rolls everything back, never a half-deleted order."""
     if order.status == "removed":
         raise HTTPException(409, "This order is already removed")
     has_prod = _order_has_production(db, order.id)
@@ -45,26 +67,31 @@ def remove_order(db: Session, order: Order, actor: User, reason: str = "") -> di
     for c in comps:
         inv.release_component_reservations(db, c.id, actor, f"Order {order.order_number} removed")
     number, oid, prev = order.order_number, order.id, order.status
-    audit_detail = {"order_number": number, "previous_status": prev, "reason": reason, "had_production": has_prod}
+    comp_ids = [c.id for c in comps]
+    step_ids = list(db.scalars(select(ComponentProcess.id).where(ComponentProcess.component_id.in_(comp_ids or [-1]))))
     db.flush()
-    if not has_prod:
-        comp_ids = [c.id for c in comps]
+    counts = {"suborders": db.scalar(select(func.count()).select_from(Suborder).where(Suborder.order_id == oid)) or 0,
+              "parts": len(comp_ids), "workflow_steps": len(step_ids)}
+    blockers = _history_blockers(db, oid, comp_ids, step_ids)
+    audit_detail = {"order_number": number, "previous_status": prev, "reason": reason, "had_production": has_prod, **counts}
+    if not blockers:
         try:
-            with db.begin_nested():
+            with db.begin_nested():     # savepoint inside the request transaction: a failure here undoes only the erase attempt
                 db.execute(update(ExcelImportSession).where(ExcelImportSession.order_id == oid).values(order_id=None))
                 db.execute(delete(Attachment).where(
                     ((Attachment.owner_type == "order") & (Attachment.owner_id == oid)) |
                     ((Attachment.owner_type == "component") & (Attachment.owner_id.in_(comp_ids or [-1]))) |
-                    ((Attachment.owner_type == "component_process") & (Attachment.owner_id.in_(
-                        select(ComponentProcess.id).where(ComponentProcess.component_id.in_(comp_ids or [-1])))))))
+                    ((Attachment.owner_type == "component_process") & (Attachment.owner_id.in_(step_ids or [-1])))))
                 db.expire_all()
                 db.delete(db.get(Order, oid))
                 db.flush()
             audit(db, actor, "order.delete", "order", oid, {**audit_detail, "deleted": True})
             emit(db, "order.deleted", {"order_id": oid}, permission="orders.read")
-            return {"deleted": True, "archived": False, "order_number": number}
-        except (IntegrityError, DBAPIError):
-            order = db.get(Order, oid)    # history (e.g. stock ledger rows or workflow history) pins it: archive instead
+            return {"deleted": True, "archived": False, "order_number": number, "removed": counts}
+        except (IntegrityError, InternalError) as e:   # something protected we did not foresee: keep the data, archive instead
+            log.warning("order %s could not be erased (%s); archiving instead", oid, str(e.__cause__ or e)[:200])
+            blockers = ["a database protection rule"]
+            order = db.get(Order, oid)
     order.previous_status = prev
     order.original_order_number = number
     order.order_number = f"{number[:28]}~removed-{oid}"
@@ -72,10 +99,15 @@ def remove_order(db: Session, order: Order, actor: User, reason: str = "") -> di
     order.removed_at = datetime.now(timezone.utc)
     order.removed_by = actor.id
     order.removed_reason = reason or ""
+    # release the customer-facing sub-order numbers too (they are unique across the whole factory)
+    for so in db.scalars(select(Suborder).where(Suborder.order_id == oid)):
+        if so.original_suborder_number is None:
+            so.original_suborder_number = so.suborder_number
+            so.suborder_number = f"{so.suborder_number[:40]}~removed-{so.id}"
     db.flush()
-    audit(db, actor, "order.remove", "order", oid, {**audit_detail, "deleted": False})
+    audit(db, actor, "order.remove", "order", oid, {**audit_detail, "deleted": False, "kept_because": blockers})
     emit(db, "order.deleted", {"order_id": oid}, permission="orders.read")
-    return {"deleted": False, "archived": True, "order_number": number}
+    return {"deleted": False, "archived": True, "order_number": number, "kept_because": blockers, "removed": counts}
 
 
 def restore_order(db: Session, order: Order, actor: User) -> Order:
@@ -84,6 +116,15 @@ def restore_order(db: Session, order: Order, actor: User) -> Order:
     number = order.original_order_number or order.order_number
     if db.scalar(select(Order).where(Order.order_number == number, Order.id != order.id)):
         raise HTTPException(409, f"Another order already uses the number {number}; rename or remove that one first")
+    subs = list(db.scalars(select(Suborder).where(Suborder.order_id == order.id)))
+    for so in subs:
+        if so.original_suborder_number and db.scalar(select(Suborder.id).where(
+                Suborder.suborder_number == so.original_suborder_number, Suborder.id != so.id)):
+            raise HTTPException(409, f"Sub-order number {so.original_suborder_number} is already used by another order; "
+                                     "rename or remove that one first")
+    for so in subs:
+        if so.original_suborder_number:
+            so.suborder_number, so.original_suborder_number = so.original_suborder_number, None
     order.order_number = number
     order.status = order.previous_status if order.previous_status in ("open", "in_progress", "completed", "cancelled") else "cancelled"
     order.removed_at = order.removed_by = None

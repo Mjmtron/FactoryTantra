@@ -13,7 +13,7 @@ from app.core.db import get_db
 from app.models import (Attachment, Component, ComponentProcess, Order, ProductionLog, Suborder, User, UserSession)
 
 router = APIRouter(tags=["insights"])
-SERVER_VERSION = "3.0.0"
+SERVER_VERSION = "3.1.1"
 BACKUP_EXT = (".zip", ".gz", ".tgz", ".tar", ".sql", ".dump", ".bak")   # placeholders such as .gitkeep are not backups
 
 
@@ -145,30 +145,54 @@ def component_qr(cid: int, scale: int = Query(8, ge=2, le=20), db: Session = Dep
     return Response(buf.getvalue(), media_type="image/png")
 
 
-def scan_info(db: Session, c: Component) -> dict:
+def scan_info(db: Session, c: Component, detailed: bool = False) -> dict:
     names = {u.id: u.full_name for u in db.scalars(select(User))}
     steps = sorted(c.steps, key=lambda s: s.sequence)
     st = comp_status(c)
     drawings = [{"id": a.id, "filename": a.filename, "content_type": a.content_type, "size_bytes": a.size_bytes}
                 for a in db.scalars(select(Attachment).where(Attachment.owner_type == "component", Attachment.owner_id == c.id).order_by(Attachment.id.desc()))]
-    return {"component": comp_out(c) | {"status": st, "delayed": is_delayed(c, st, date.today())}, "qr": qr_code(c.id),
-            "order": {"id": c.suborder.order_id, "order_number": c.suborder.order.order_number, "company": c.suborder.order.company.name},
-            "product": {"id": c.suborder.id, "number": c.suborder.suborder_number},
-            "drawing": {"number": c.drawing_number, "revision": c.drawing_revision, "files": drawings},
-            "processes": [_proc_out(s, names) for s in steps if s.status != "cancelled"]}
+    o = c.suborder.order
+    out = {"component": comp_out(c) | {"status": st, "delayed": is_delayed(c, st, date.today())}, "qr": qr_code(c.id),
+           "order": {"id": c.suborder.order_id, "order_number": o.order_number, "company": o.company.name,
+                     "delivery_date": c.delivery_date or c.suborder.delivery_date or o.expected_delivery},
+           "product": {"id": c.suborder.id, "number": c.suborder.suborder_number},
+           "drawing": {"number": c.drawing_number, "revision": c.drawing_revision, "files": drawings},
+           "processes": [_proc_out(s, names) for s in steps if s.status != "cancelled"]}
+    if detailed:
+        from app.services import inspection as insp
+        from app.models import WorkflowHistory
+        from app.services import order_board
+        out["part"] = {"name": c.name, "quantity": c.required_qty, "material": c.material.name if c.material else None,
+                       "thickness_mm": c.thickness_mm}
+        out["inspection"] = {"status": insp.current_status(db, c), "history": insp.history(db, c)}
+        out["history"] = [e for e in order_board.timeline(db, o) if e["kind"] in ("stage_started", "stage_update", "stage_completed", "handover", "inspection", "issue")][-50:]
+        out["workflow_history"] = [{"action": h.action, "at": h.created_at, "detail": h.detail} for h in
+                                   db.scalars(select(WorkflowHistory).where(WorkflowHistory.component_id == c.id).order_by(WorkflowHistory.id.desc()).limit(30))]
+    return out
 
 
 @router.get("/scan")
 def scan(code: str, db: Session = Depends(get_db, scope="function"), _=Depends(require("orders.read"))):
     """Resolve a scanned QR text (TANTRA:C:<id>) to the component with order, drawing, quantity, material, thickness,
     processes and current status."""
+    from app.services import labels as lbl
+    tok = lbl.parse_code(code)
+    if tok:                                   # v3.1 secure label: unguessable token, no database id inside the QR
+        l = lbl.find_label(db, tok)
+        prim = db.get(type(l), l.alias_of_id) if l and l.alias_of_id else l
+        c = db.get(Component, prim.component_id) if prim else None
+        if not c:
+            raise HTTPException(404, "Unknown or withdrawn label")
+        info = scan_info(db, c, detailed=True)
+        info["label"] = {"shared": l.alias_of_id is not None}
+        return info
     parts = code.strip().split(":")
     if len(parts) != 3 or parts[0] != "TANTRA" or parts[1] != "C" or not parts[2].isdigit():
-        raise HTTPException(422, "Not a Factory Tantra component code")
+        raise HTTPException(422, "Not a Factory Tantra component or label code")
     c = db.get(Component, int(parts[2]))
     if not c:
         raise HTTPException(404, "Component not found (it may have been deleted)")
-    return scan_info(db, c)
+    return scan_info(db, c, detailed=True)
 
 
 @router.get("/components/{cid}/scan")

@@ -30,7 +30,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from app.models import (Component, ComponentProcess, DepartmentProcess, Employee, EmployeeTaskPreference, JobTitle,
-                        JobTitleProcess, Order, Suborder, User)
+                        JobTitleProcess, Order, Process, Suborder, User)
 from app.services.settings import auto_assign_enabled
 
 WORKLOAD_WEIGHT = 1.0
@@ -78,11 +78,34 @@ def open_tasks_query():
                                           ComponentProcess.status.notin_(CLOSED_STATUSES))
 
 
+def _unit(step: ComponentProcess):
+    """Workload unit of an open step. Whole-order processes (nesting, laser cutting, transport ...) count ONE unit per
+    (order, process): a 30-part nesting job must not blow through a 'maximum active tasks' limit of 5. Individual-mode processes
+    (bending, buffing, packaging ...) keep counting every part, as before."""
+    from app.services.order_ops import update_mode
+    if update_mode(step.process) == "whole_order":
+        return (step.component.suborder.order_id, step.process_id)
+    return (step.id,)
+
+
 def open_task_counts(db: Session) -> dict[int, int]:
-    rows = db.execute(select(ComponentProcess.assigned_user_id, func.count())
-                      .where(ComponentProcess.assigned_user_id.is_not(None), ComponentProcess.is_enabled.is_(True),
-                             ComponentProcess.status.notin_(CLOSED_STATUSES)).group_by(ComponentProcess.assigned_user_id))
-    return {uid: n for uid, n in rows}
+    units: dict[int, set] = {}
+    for s in db.scalars(open_tasks_query()).unique():
+        units.setdefault(s.assigned_user_id, set()).add(_unit(s))
+    return {uid: len(u) for uid, u in units.items()}
+
+
+def holds_stage(db: Session, user_id: int, order_id: int, process_id: int) -> bool:
+    """Does this employee already hold an open step of the same WHOLE-ORDER stage? (then one more part adds no workload unit)"""
+    from app.services.order_ops import update_mode
+    proc = db.get(Process, process_id)
+    if proc is None or update_mode(proc) != "whole_order":
+        return False
+    return db.scalar(select(ComponentProcess.id).join(Component, Component.id == ComponentProcess.component_id)
+                     .join(Suborder, Suborder.id == Component.suborder_id)
+                     .where(Suborder.order_id == order_id, ComponentProcess.process_id == process_id,
+                            ComponentProcess.assigned_user_id == user_id, ComponentProcess.is_enabled.is_(True),
+                            ComponentProcess.status.notin_(CLOSED_STATUSES)).limit(1)) is not None
 
 
 def open_task_minutes(db: Session) -> dict[int, float]:
@@ -143,6 +166,16 @@ def plan_assignments(db: Session, steps: list[ComponentProcess]) -> tuple[list[d
     reqs = {r.process_id: r for r in db.scalars(select(sk.ProcessSkillRequirement))}
     cache: dict[int, list[User]] = {}
     plan, skipped = [], []
+    # v3.1: one order stage = one owner. Parts of the same order and process go to the employee who already holds (or was just
+    # given) that stage, so a 30-part nesting job is ONE task for ONE person, not 30 scattered tasks.
+    owner: dict[tuple[int, int], int] = {}
+    from app.services.order_ops import update_mode
+    units = set()
+    for st in db.scalars(open_tasks_query()).unique():
+        if update_mode(st.process) == "whole_order":
+            k = (st.component.suborder.order_id, st.process_id)
+            units.add((k[0], k[1], st.assigned_user_id))
+            owner.setdefault(k, st.assigned_user_id)
     for s in sorted(steps, key=_urgency):
         if s.assigned_user_id is not None or not s.is_enabled or s.status in CLOSED_STATUSES:
             continue
@@ -163,7 +196,8 @@ def plan_assignments(db: Session, steps: list[ComponentProcess]) -> tuple[list[d
                 why.append(f"{u.full_name}: automatic assignment is off")
             elif e and e.availability in UNASSIGNABLE_STATES:
                 why.append(f"{u.full_name}: {e.availability.replace('_', ' ')}")
-            elif e and counts.get(u.id, 0) >= e.max_active_tasks:
+            elif e and counts.get(u.id, 0) >= e.max_active_tasks and \
+                    not (update_mode(s.process) == "whole_order" and (s.component.suborder.order_id, s.process_id, u.id) in units):
                 why.append(f"{u.full_name}: at maximum active tasks ({e.max_active_tasks})")
             else:
                 cands.append(u)
@@ -184,13 +218,21 @@ def plan_assignments(db: Session, steps: list[ComponentProcess]) -> tuple[list[d
                 sc += max(req.min_rating - ratings.get((u.id, s.process_id), 0.0), 0.0) / 20.0
             return (round(sc, 6), e.xp if e else 0, u.id)
 
-        best = min(cands, key=score)
+        unit = (s.component.suborder.order_id, s.process_id)
+        whole = update_mode(s.process) == "whole_order"
+        held = next((u for u in cands if u.id == owner.get(unit)), None) if whole else None
+        best = held or min(cands, key=score)
+        new_unit = (not whole) or (unit[0], unit[1], best.id) not in units
         plan.append({"task_id": s.id, "stage": s.process.name, "component": s.component.name,
                      "assignee_id": best.id, "assignee": best.full_name,
                      "open_tasks_before": counts.get(best.id, 0), "xp": best.employee.xp if best.employee else 0,
                      "score": score(best)[0], "preference": prefs.get((best.id, s.process_id)),
                      "estimated_minutes": round(tmin, 1)})
-        counts[best.id] = counts.get(best.id, 0) + 1
+        if new_unit:
+            counts[best.id] = counts.get(best.id, 0) + 1
+        if whole:
+            units.add((unit[0], unit[1], best.id))
+            owner.setdefault(unit, best.id)
         mins[best.id] = mins.get(best.id, 0.0) + tmin
     return plan, skipped
 
@@ -279,7 +321,7 @@ def claim_task(db: Session, user: User, task_id: int) -> ComponentProcess:
     if not can_user_work(db, user, step.process_id):
         raise HTTPException(403, f"You are not eligible for '{step.process.name}' (ask an administrator to link your job title or department)")
     active = open_task_counts(db).get(user.id, 0)
-    if active >= e.max_active_tasks:
+    if active >= e.max_active_tasks and not holds_stage(db, user.id, step.component.suborder.order_id, step.process_id):
         raise HTTPException(409, f"You already have {active} active tasks (your maximum is {e.max_active_tasks})")
     dep = dependency_state(step)
     if not dep["ok"]:

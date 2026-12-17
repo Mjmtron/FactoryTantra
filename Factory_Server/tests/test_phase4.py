@@ -269,9 +269,9 @@ def test_system_health(client, H, tmp_path, monkeypatch):
     h = client.get("/system/health", headers=H["owner"])
     assert h.status_code == 200, h.text
     j = h.json()
-    assert j["server"]["version"] == "3.0.0" and j["server"]["status"] == "ok"
+    assert j["server"]["version"] == "3.1.1" and j["server"]["status"] == "ok"
     assert j["database"]["connected"] is True and j["database"]["response_ms"] >= 0
-    assert j["migrations"]["up_to_date"] is True and j["migrations"]["current"] == j["migrations"]["head"] == "0014"
+    assert j["migrations"]["up_to_date"] is True and j["migrations"]["current"] == j["migrations"]["head"] == "0016"
     assert j["devices"]["active_sessions"] >= 1 and j["devices"]["sessions"][0]["user"]
     assert j["backup"]["last_backup"] is None and "No backup" in j["backup"]["warning"]
     bdir = tmp_path / "backups"

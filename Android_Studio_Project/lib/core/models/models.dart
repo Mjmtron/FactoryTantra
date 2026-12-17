@@ -261,10 +261,18 @@ class ComponentItem {
     this.material,
     this.thicknessMm,
     this.steps = const [],
+    this.bendingRequired = false,
+    this.partNumber = '',
+    this.workflow = const [],
+    this.statusLabel = '',
   });
   final int id;
   final String name;
   final String drawingNumber;
+  final bool bendingRequired; // v3.1: bending is decided per part
+  final String partNumber;
+  final List<String> workflow; // names of this part's enabled steps, in order (only sent with steps)
+  final String statusLabel; // e.g. "Laser Cutting: in progress"
   final int requiredQty;
   final int completedQty;
   final double progressPct;
@@ -282,6 +290,10 @@ class ComponentItem {
     material: j['material']?.toString(),
     thicknessMm: j['thickness_mm'] == null ? null : asDouble(j['thickness_mm']),
     steps: asMapList(j['steps']).map(StepItem.fromJson).toList(),
+    bendingRequired: asBool(j['bending_required']),
+    partNumber: asStr(j['part_number']),
+    workflow: j['workflow'] is List ? (j['workflow'] as List).map((e) => e.toString()).toList() : const [],
+    statusLabel: asStr(j['status_label']),
   );
 }
 

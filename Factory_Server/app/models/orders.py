@@ -51,6 +51,8 @@ class Suborder(Base, TimestampMixin):
     delivery_date: Mapped[date | None] = mapped_column(Date)
     priority: Mapped[int] = mapped_column(Integer, default=2)
     description: Mapped[str] = mapped_column(Text, default="")
+    # v3.1: customer-facing number of a sub-order whose order was removed (archived); the live number is released for reuse
+    original_suborder_number: Mapped[str | None] = mapped_column(String(60))
     order: Mapped[Order] = relationship(back_populates="suborders")
     components: Mapped[list["Component"]] = relationship(back_populates="suborder", cascade="all, delete-orphan")
 
@@ -85,6 +87,10 @@ class Component(Base, TimestampMixin):
     written_off_qty: Mapped[int] = mapped_column(Integer, default=0)  # rejects chosen to be subtracted (not remade)
     delivery_date: Mapped[date | None] = mapped_column(Date)
     priority: Mapped[int] = mapped_column(Integer, default=2)
+    # v3.1: bending is decided PER PART. The workflow step is the mechanism; this flag is the requirement it implements
+    # (kept in sync by services/workflow.py). bending_source: default | manual | excel | template | migrated
+    bending_required: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    bending_source: Mapped[str] = mapped_column(String(12), default="default", server_default="default")
     suborder: Mapped[Suborder] = relationship(back_populates="components")
     material: Mapped["Material"] = relationship(lazy="joined")
     steps: Mapped[list["ComponentProcess"]] = relationship(

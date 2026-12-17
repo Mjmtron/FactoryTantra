@@ -41,6 +41,8 @@ ALL_PERMISSIONS = {
     "finance.write": "Enter customer prices and cost entries, void wrong entries (owner)",
     "storage.manage": "Storage Guardian: dashboard, clean-up runs, thresholds, backups verification, archiving, DB maintenance",
     "drawings.manage": "Manage drawing folders, scan/index PDFs, confirm metadata, link drawings to components",
+    "inspection.record": "Record inspection results (employees eligible for an Inspection process may inspect without it)",
+    "labels.print": "Generate QR cutout labels for orders",
 }
 
 _ALL = set(ALL_PERMISSIONS)

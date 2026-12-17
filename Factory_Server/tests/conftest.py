@@ -78,3 +78,14 @@ def login(client, username, password="Passw0rd!x"):
 def H(client, users):
     """Auth headers by role name: H['owner'], H['employee'] ..."""
     return {name: login(client, name) for name in users}
+
+
+@pytest.fixture()
+def legacy_xp():
+    """v3.1 makes ORDER-based XP the default. Suites that verify the older per-piece XP modes (kept for compatibility) pin the
+    mode explicitly through this fixture."""
+    from app.models import AppSetting
+    with SessionLocal() as s:
+        s.merge(AppSetting(key="xp_mode", value="legacy"))
+        s.commit()
+    yield

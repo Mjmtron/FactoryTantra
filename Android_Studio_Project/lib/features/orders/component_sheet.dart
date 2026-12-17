@@ -19,6 +19,7 @@ Future<void> showAddComponentSheet(BuildContext context, int suborderId) async {
   final len = TextEditingController();
   final wid = TextEditingController();
   int? material;
+  bool bending = false;
   final ok = await showDialog<bool>(
     context: context,
     builder: (c) => StatefulBuilder(
@@ -53,6 +54,12 @@ Future<void> showAddComponentSheet(BuildContext context, int suborderId) async {
                   Expanded(child: Field('Width mm', wid, keyboard: TextInputType.number)),
                 ],
               ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(bending ? 'BENDING REQUIRED' : 'BENDING NOT REQUIRED'),
+                value: bending,
+                onChanged: (v) => set(() => bending = v),
+              ),
             ],
           ),
         ),
@@ -70,6 +77,7 @@ Future<void> showAddComponentSheet(BuildContext context, int suborderId) async {
       'name': name.text.trim(),
       'drawing_number': drawing.text.trim(),
       'required_qty': int.tryParse(qty.text.trim()) ?? 1,
+      'bending_required': bending,
       if (material != null) 'material_id': material,
       if (n(thick) != null) 'thickness_mm': n(thick),
       if (n(len) != null) 'length_mm': n(len),
@@ -145,6 +153,12 @@ class _ComponentBody extends StatelessWidget {
           const SizedBox(height: 10),
           GameBar(value: comp.progressPct / 100),
           const SizedBox(height: 10),
+          _BendingBanner(comp: comp, canEdit: app.can('workflow.configure'), componentId: componentId),
+          if (comp.statusLabel.isNotEmpty)
+            Padding(padding: const EdgeInsets.only(top: 6), child: Text('Status: ${comp.statusLabel}', style: const TextStyle(color: Palette.muted))),
+          if (comp.workflow.isNotEmpty)
+            Padding(padding: const EdgeInsets.only(top: 4), child: Text(comp.workflow.join('  ->  '), style: const TextStyle(fontSize: 12))),
+          const SizedBox(height: 10),
           Align(
             alignment: Alignment.centerLeft,
             child: OutlinedButton.icon(
@@ -201,6 +215,44 @@ class _ComponentBody extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// v3.1: the part's own bending decision, clearly labelled, with a switch for authorised users. Switching it changes only THIS part.
+class _BendingBanner extends StatelessWidget {
+  const _BendingBanner({required this.comp, required this.canEdit, required this.componentId});
+  final ComponentItem comp;
+  final bool canEdit;
+  final int componentId;
+
+  @override
+  Widget build(BuildContext context) {
+    final on = comp.bendingRequired;
+    final color = on ? Palette.amber : Palette.muted;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.15),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: color.withOpacity(0.6)),
+      ),
+      child: Row(children: [
+        Icon(on ? Icons.turn_right : Icons.block, color: color),
+        const SizedBox(width: 8),
+        Expanded(child: Text(on ? 'BENDING REQUIRED' : 'BENDING NOT REQUIRED', style: TextStyle(color: color, fontWeight: FontWeight.w900))),
+        if (canEdit)
+          Switch(
+            value: on,
+            onChanged: (v) async {
+              final app = context.read<AppState>();
+              await runGuarded(context, () async {
+                await app.api.put('/components/$componentId/bending', {'required': v});
+                app.tick++;
+              }, success: v ? 'Bending added to this part' : 'Bending removed from this part');
+            },
+          ),
+      ]),
     );
   }
 }

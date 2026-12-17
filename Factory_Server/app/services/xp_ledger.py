@@ -11,8 +11,8 @@ from app.services.xp import level_for_xp
 from app.services.xp_engine import DEFAULT_CONFIG, validate_config
 
 CONFIG_KEY = "xp_config"
-MODE_KEY = "xp_mode"          # "legacy" (V2.2 formula, default) | "adaptive" (weighted engine)
-MODES = ("legacy", "adaptive")
+MODE_KEY = "xp_mode"          # "order" (v3.1 default: XP per order milestone) | "legacy" (V2.2 per-piece formula) | "adaptive" (weighted per-piece engine)
+MODES = ("order", "legacy", "adaptive")
 
 
 def get_config(db: Session) -> dict:
@@ -35,8 +35,8 @@ def set_config(db: Session, actor: User, cfg: dict) -> dict:
 
 
 def get_mode(db: Session) -> str:
-    m = get_setting(db, MODE_KEY, "legacy")
-    return m if m in MODES else "legacy"
+    m = get_setting(db, MODE_KEY, "order")
+    return m if m in MODES else "order"
 
 
 def set_mode(db: Session, actor: User, mode: str) -> str:
@@ -96,6 +96,8 @@ def compute_for_update(db: Session, user: User, step, completed: int, rejected: 
     from app.services.xp import xp_for_update
     from app.services.xp_engine import compute_xp
     cx = step.process.complexity
+    if get_mode(db) == "order":      # v3.1: no XP for individual part updates; XP is paid at order-stage milestones (services/order_xp.py)
+        return 0, {"mode": "order", "note": "XP is awarded when the order stage is completed"}, False
     if get_mode(db) == "legacy":
         return xp_for_update(max(completed, 0), rejected, cx, on_time), \
             {"mode": "legacy", "good": max(completed, 0), "rejected": rejected, "complexity": cx, "on_time": on_time}, False

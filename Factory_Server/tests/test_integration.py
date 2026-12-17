@@ -5,6 +5,8 @@ from decimal import Decimal as D
 from sqlalchemy import text
 from app.core.db import engine
 from tests.conftest import login
+import pytest as _pytest_legacy
+pytestmark = _pytest_legacy.mark.usefixtures("legacy_xp")   # these tests verify the per-piece XP modes
 
 STAGE_WORKERS = {"Designing": "designer", "Nesting": "nester", "Programming": "programmer",
                  "Laser Cutting": "laser_op", "Bending": "bender", "Buffing": "buffer",

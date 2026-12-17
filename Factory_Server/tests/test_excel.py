@@ -31,6 +31,11 @@ def xlsx(rows, headers=HEAD):
 
 
 def preview(client, H, data, who="admin", name="rev.xlsx", **form):
+    # v3.1: a sheet WITHOUT a bending column must be answered explicitly (all / none / manual); these older suites
+    # are not about bending, so they choose "manual" (= keep the template's own routing) unless a test says otherwise
+    opts = dict(form.pop("options", None) or {})
+    opts.setdefault("bending_default", "manual")
+    form["options"] = opts
     return client.post("/excel/preview", headers=H[who], files={"file": (name, data)}, data={k: (json.dumps(v) if isinstance(v, (dict, list)) else v) for k, v in form.items()})
 
 

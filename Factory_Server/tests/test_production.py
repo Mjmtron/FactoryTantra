@@ -3,6 +3,8 @@ from decimal import Decimal as D
 import pytest
 from tests.conftest import login
 from tests.test_integration import mk_worker, setup_factory, steps_of
+import pytest as _pytest_legacy
+pytestmark = _pytest_legacy.mark.usefixtures("legacy_xp")   # these tests verify the per-piece XP modes
 
 
 @pytest.fixture()

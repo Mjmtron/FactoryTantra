@@ -10,3 +10,4 @@ from app.models.skills import *  # noqa
 from app.models.drawings import *  # noqa
 from app.models.storage import *  # noqa
 from app.models.finance import *  # noqa
+from app.models.orderflow import *  # noqa

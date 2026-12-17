@@ -4,6 +4,8 @@ from tests.test_integration import mk_worker, setup_factory, steps_of
 from tests.test_production import F, W, assign, prog, ready_designing, step  # noqa: F401
 from tests.test_staff import employee, procs, title
 from app.services import skills as sk
+import pytest as _pytest_legacy
+pytestmark = _pytest_legacy.mark.usefixtures("legacy_xp")   # these tests verify the per-piece XP modes
 
 
 def pid(client, H, name="Designing"):

@@ -8,6 +8,7 @@ Migrations (all additive, none edits or deletes existing rows):
 | 0012 | `component_processes.requirement / skip_reason / skipped_by / skipped_at`, `processes.workspace`, `employee_job_titles`; existing processes get a workspace by name |
 | 0013 | `cleanup_runs`, `storage_snapshots`, `orders.archived_at / archived_by` |
 | 0014 | `order_financials`, `order_costs` (append-only, voidable) |
+| 0015 (V3.1) | `components.bending_required/bending_source`, `suborders.original_suborder_number`, deletable workflow history of a deleted part, FK rules - see guide 61 |
 
 ## Safe procedure
 1. **Rehearse first** (changes nothing live): `python -m scripts.upgrade_rehearsal`. It makes a backup, verifies it, restores it into a scratch

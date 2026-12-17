@@ -9,7 +9,7 @@ import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 from app.models import (Component, ComponentDrawing, ComponentProcess, DrawingFile, DrawingFolder, ProductionLog, User)
 from app.services.audit import audit
@@ -251,8 +251,13 @@ def drawing_state(db: Session, comp: Component) -> dict:
     return {**base, "state": "ok", "message": ""}
 
 
-def suggestions(db: Session, comp: Component, limit: int = 8) -> list[dict]:
-    """Candidate drawings for a component. Never links anything by itself."""
+def suggestions(db: Session, comp: Component, limit: int = 8, order_id: int | None = None) -> list[dict]:
+    """Candidate drawings for a component. Never links anything by itself. Drawings that sit in a folder registered for the
+    component's order (or whose path contains the order number) are preferred; if exactly one distinct exact match exists there it
+    counts as unique even when copies of the file exist elsewhere."""
+    oid = order_id or comp.suborder.order_id
+    ofolders = order_folder_ids(db, oid)
+    onum = norm(comp.suborder.order.order_number)
     keys = {k: norm(v) for k, v in (("drawing_number", comp.drawing_number), ("part_number", comp.part_number)) if norm(v)}
     out = {}
     rows = db.scalars(select(DrawingFile).where(DrawingFile.status == "active")).all()
@@ -266,15 +271,17 @@ def suggestions(db: Session, comp: Component, limit: int = 8) -> list[dict]:
         if not reason and norm(comp.name) and len(norm(comp.name)) >= 4 and norm(comp.name) in fname:
             reason, score = "component name appears in file name", 0.4
         if reason:
+            in_order = f.folder_id in ofolders or (bool(onum) and onum in norm(f.rel_path))
             out[f.id] = {"drawing_file_id": f.id, "filename": f.filename, "drawing_number": f.drawing_number,
                          "revision": f.revision, "meta_confirmed": f.meta_confirmed, "reason": reason, "score": score,
-                         "duplicate_of_id": f.duplicate_of_id}
-    res = sorted(out.values(), key=lambda x: (-x["score"], x["filename"]))[:limit]
+                         "duplicate_of_id": f.duplicate_of_id, "in_order_folder": in_order}
+    res = sorted(out.values(), key=lambda x: (-x["score"], not x["in_order_folder"], x["filename"]))[:limit]
     exact = [r for r in res if r["score"] == 1.0]
+    scoped = [r for r in exact if r["in_order_folder"]] or exact       # prefer the order's own folder when it has an exact match
     # Identical copies of one file are one drawing, not an ambiguity.
-    distinct = {db.get(DrawingFile, r["drawing_file_id"]).sha256 for r in exact}
+    distinct = {db.get(DrawingFile, r["drawing_file_id"]).sha256 for r in scoped}
     for r in res:
-        r["unique_exact"] = len(distinct) == 1 and r["score"] == 1.0
+        r["unique_exact"] = len(distinct) == 1 and r["score"] == 1.0 and r in scoped
     return res
 
 
@@ -320,3 +327,143 @@ def can_view_component_drawing(db: Session, user: User, comp: Component, perms: 
     if "tasks.claim" in perms and any(s.is_enabled and s.assigned_user_id is None and s.status not in CLOSED for s in steps):
         return True
     return False
+
+
+# ------------------------------------------------------------------------------------------------- v3.1 folder registration
+_WIN_ABS = re.compile(r"^[A-Za-z]:[\\/]")
+
+
+def path_key(path: str) -> str:
+    """Comparison key: case-folded, forward slashes, no trailing slash (so D:\\Drawings\\ and d:/drawings are the same folder)."""
+    return (path or "").replace("\\", "/").rstrip("/").lower()
+
+
+def allowed_roots() -> list[str]:
+    from app.core.config import get_settings
+    return [r.strip() for r in get_settings().drawing_allowed_roots.split(";") if r.strip()]
+
+
+def _inside(child: str, root: str) -> bool:
+    c, r = path_key(os.path.realpath(child)), path_key(os.path.realpath(root))
+    return c == r or c.startswith(r + "/")
+
+
+def validate_folder_path(raw: str) -> str:
+    """Normalise and vet a folder path typed by an administrator. Returns the resolved absolute path or raises ValueError with a
+    message the user can act on. Rules: absolute path only, no '..' segments (directory traversal), no '~', must lie inside the
+    approved server directories when DRAWING_ALLOWED_ROOTS is configured."""
+    p = (raw or "").strip().strip('"')
+    if len(p) < 2:
+        raise ValueError("Enter the full path of the drawings folder")
+    if any(seg == ".." for seg in re.split(r"[\\/]+", p)):
+        raise ValueError("Paths containing '..' are not allowed")
+    if p.startswith("~"):
+        raise ValueError("Use the full path, not '~'")
+    if os.name != "nt" and (_WIN_ABS.match(p) or p.startswith("\\\\")):
+        raise ValueError("This server is not running on Windows, so a Windows / network-share path cannot be opened here. "
+                         "Use a path that exists on the server computer")
+    if not (os.path.isabs(p) or p.startswith("\\\\")):
+        raise ValueError("Enter an absolute path (for example D:\\Factory\\Orders\\ABC\\Drawings)")
+    resolved = os.path.realpath(os.path.normpath(p))
+    roots = allowed_roots()
+    if roots and not any(_inside(resolved, r) for r in roots):
+        raise ValueError("This folder is outside the approved drawing directories configured by the owner (DRAWING_ALLOWED_ROOTS)")
+    return resolved
+
+
+def accessibility(path: str) -> dict:
+    """Is the folder really there and readable? Bounded in time (a dead network share must not freeze the server).
+    state: ok | missing | not_a_folder | unreadable | unavailable | empty"""
+    import concurrent.futures
+    from app.core.config import get_settings
+
+    def probe() -> dict:
+        if not os.path.exists(path):
+            return {"state": "missing", "message": "Folder not found on the server (moved, renamed or deleted)", "pdf_count": 0}
+        if not os.path.isdir(path):
+            return {"state": "not_a_folder", "message": "That path is a file, not a folder", "pdf_count": 0}
+        if not os.access(path, os.R_OK | os.X_OK):
+            return {"state": "unreadable", "message": "The server has no permission to read this folder", "pdf_count": 0}
+        try:
+            n = sum(1 for _d, _s, fs in os.walk(path) for f in fs if f.lower().endswith(".pdf") and not f.startswith("."))
+        except OSError as e:
+            return {"state": "unreadable", "message": f"The folder cannot be read: {e.strerror or e}", "pdf_count": 0}
+        return {"state": "ok" if n else "empty", "message": "" if n else "The folder is readable but contains no PDF drawings", "pdf_count": n}
+
+    ex = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    fut = ex.submit(probe)
+    try:
+        return fut.result(timeout=max(get_settings().drawing_check_timeout_s, 1))
+    except concurrent.futures.TimeoutError:
+        return {"state": "unavailable", "message": "The folder / network share did not answer in time (server or share offline?)", "pdf_count": 0}
+    finally:
+        ex.shutdown(wait=False)
+
+
+def find_duplicate_folder(db: Session, resolved: str, exclude_id: int | None = None) -> str | None:
+    """None when the folder is new; otherwise a sentence saying why it must not be registered again."""
+    key = path_key(resolved)
+    for f in db.scalars(select(DrawingFolder)):
+        if f.id == exclude_id:
+            continue
+        fk = f.path_key or path_key(f.path)
+        if fk == key:
+            return "This folder is already registered" + ("" if f.is_active else " (deactivated - re-activate it instead)")
+        if f.is_active and (key.startswith(fk + "/") or fk.startswith(key + "/")):
+            return f"This folder overlaps the registered folder '{f.label or f.path}'; the same PDFs would be indexed twice"
+    return None
+
+
+def verify_folder(db: Session, folder: DrawingFolder) -> dict:
+    acc = accessibility(folder.path)
+    folder.verify_state, folder.last_verified_at = acc["state"], _now()
+    if acc["state"] not in ("ok", "empty"):
+        folder.last_scan_error = acc["message"]
+    return acc
+
+
+def order_folder_ids(db: Session, order_id: int) -> set[int]:
+    return set(db.scalars(select(DrawingFolder.id).where(DrawingFolder.order_id == order_id, DrawingFolder.is_active)))
+
+
+def order_availability(db: Session, order, managers: bool) -> dict:
+    """Per part: ok / no_drawing_linked / missing_on_server / changed_pending_approval / choose (several candidates) / no_drawing_found.
+    Never picks an uncertain match; candidates (and folder paths) are only returned to managers."""
+    from app.models import Suborder
+    comps = db.scalars(select(Component).join(Suborder).where(Suborder.order_id == order.id, Component.lifecycle != "cancelled")
+                       .order_by(Component.id)).unique().all()
+    folders = list(db.scalars(select(DrawingFolder).where(DrawingFolder.order_id == order.id, DrawingFolder.is_active)))
+    parts, warnings = [], []
+    counts = {"ok": 0, "problem": 0}
+    for c in comps:
+        st = drawing_state(db, c)
+        state, cand = st["state"], []
+        if state == "no_drawing_linked":
+            cand = suggestions(db, c, order_id=order.id)
+            exact = [x for x in cand if x["score"] == 1.0]
+            state = "unique_match_available" if exact and exact[0]["unique_exact"] else "choose" if cand else "no_drawing_found"
+        row = {"component_id": c.id, "part": c.drawing_number or c.part_number or c.name, "state": state, "message": st["message"]}
+        if state == "choose":
+            row["message"] = "Several drawings match. An authorised person must choose the correct one."
+        elif state == "no_drawing_found":
+            row["message"] = "No drawing was found for this part."
+        elif state == "unique_match_available":
+            row["message"] = "One exact match exists but is not linked yet."
+        if managers and cand:
+            row["candidates"] = cand
+        parts.append(row)
+        if state == "ok":
+            counts["ok"] += 1
+        else:
+            counts["problem"] += 1
+            warnings.append(f"{row['part']}: {row['message']}")
+    fo = []
+    for f in folders:
+        acc = accessibility(f.path)
+        if acc["state"] not in ("ok",):
+            name = (f.label or f.path) if managers else (f.label or "of this order")
+            warnings.append(f"Drawing folder {name} is not accessible: {acc['message']}")
+        fo.append({"id": f.id, "label": f.label, "state": acc["state"], "message": acc["message"], "pdf_count": acc["pdf_count"],
+                   **({"path": f.path} if managers else {})})
+    return {"order_id": order.id, "order_number": order.order_number, "parts": parts, "ok": counts["ok"], "problems": counts["problem"],
+            "total": len(parts), "folders": fo, "warnings": warnings}

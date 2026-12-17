@@ -19,6 +19,7 @@ Accepted files: **.xlsx, .xls, .csv** (max 10 MB, **one order per file**).
 | Drawing Revision | no | Revision label |
 | Component ID | no | Factory Tantra's internal id; leave blank unless re-uploading an export |
 | Company | no | Only needed when the order does not exist yet |
+| Bending | no | Does THIS part need bending? Yes / Y / 1 / Bend = yes; No / N / 0 / blank = no. Any heading like *Bend Required* or *Bending Y/N* is found automatically - see guide 61 |
 
 \* Not needed as columns when the order number is typed in the upload screen (or found in the sheet's title lines) - see below.
 Blank cells on an existing component mean **leave unchanged**.

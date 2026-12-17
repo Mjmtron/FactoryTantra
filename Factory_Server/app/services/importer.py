@@ -15,9 +15,10 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from app.models import Company, Component, Material, Order, Suborder, User
 from app.services import workflow as wf
+from app.services.bending import detect_bending_column, normalize_bending, workflow_label
 
 COLUMNS = ["order_number", "company", "suborder_number", "component_name", "quantity", "drawing_number", "material",
-           "thickness_mm", "length_mm", "width_mm", "delivery_date", "priority", "order_expected_delivery", "order_priority"]
+           "thickness_mm", "length_mm", "width_mm", "delivery_date", "priority", "order_expected_delivery", "order_priority", "bending"]
 REQUIRED = ["order_number", "company", "suborder_number", "component_name", "quantity"]
 
 
@@ -26,7 +27,7 @@ def template_xlsx() -> bytes:
     ws = wb.active
     ws.title = "Components"
     ws.append(COLUMNS)
-    ws.append(["1003", "Company X", "1003-A", "Bracket 1", 10, "DWG-001", "SS304", 3, 1000, 500, "2026-12-15", 2, "2026-12-20", 2])
+    ws.append(["1003", "Company X", "1003-A", "Bracket 1", 10, "DWG-001", "SS304", 3, 1000, 500, "2026-12-15", 2, "2026-12-20", 2, "Yes"])
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
@@ -43,6 +44,12 @@ def _rows(filename: str, data: bytes) -> list[dict]:
         header = next(it, None) or []
         raw = [dict(zip(header, r)) for r in it if any(v is not None and str(v).strip() != "" for v in r)]
     return [{(str(k).strip().lower() if k else ""): (v.strip() if isinstance(v, str) else v) for k, v in r.items()} for r in raw]
+
+
+def _bending_col(rows: list[dict]) -> dict:
+    """Pick the bending column among the (lower-cased) headers of a flat sheet, by name and by values."""
+    headers = list(rows[0].keys()) if rows else []
+    return detect_bending_column(headers, [[r.get(h) for h in headers] for r in rows])
 
 
 def _date(v):
@@ -81,6 +88,7 @@ def run_import(db: Session, user: User, filename: str, data: bytes, dry_run: boo
 
     materials = {m.name.lower(): m for m in db.scalars(select(Material))}
     companies = {c.name.lower(): c for c in db.scalars(select(Company))}
+    bcol = _bending_col(rows)["column"]
     errors, parsed = [], []
     sub_to_order: dict[str, str] = {}
     for n, r in enumerate(rows, start=2):  # row 1 is the header
@@ -119,6 +127,9 @@ def run_import(db: Session, user: User, filename: str, data: bytes, dry_run: boo
                 except ValueError:
                     errs.append(f"{key} must be 1-4")
         th, ln, wd = (_dec(r.get(k), k, errs) for k in ("thickness_mm", "length_mm", "width_mm"))
+        bend = normalize_bending(r.get(bcol)) if bcol else None
+        if bend and bend["status"] == "ambiguous":
+            errs.append(f"bending value '{r.get(bcol)}' is not clear (use Yes/No, 1/0 or leave blank)")
         so, on = str(r.get("suborder_number") or ""), str(r.get("order_number") or "")
         if so and sub_to_order.setdefault(so, on) != on:
             errs.append(f"suborder '{so}' appears under two different orders")
@@ -127,7 +138,7 @@ def run_import(db: Session, user: User, filename: str, data: bytes, dry_run: boo
             continue
         parsed.append(dict(order=on, company=str(r["company"]), sub=so, name=str(r["component_name"]), qty=qty,
                            drawing=str(r.get("drawing_number") or ""), material=mat, th=th, ln=ln, wd=wd,
-                           ddate=ddate, prio=prio, odate=odate, oprio=o_prio))
+                           ddate=ddate, prio=prio, odate=odate, oprio=o_prio, bend=bend, rown=n))
     # conflicts with data already in the database
     for on in {p["order"] for p in parsed}:
         if db.scalar(select(Order.id).where(Order.order_number == on)):
@@ -139,8 +150,12 @@ def run_import(db: Session, user: User, filename: str, data: bytes, dry_run: boo
         return {"ok": False, "errors": errors, "imported": {}}
     summary = {"orders": len({p["order"] for p in parsed}), "suborders": len({p["sub"] for p in parsed}),
                "components": len(parsed)}
+    preview = [{"row": p["rown"], "part": p["name"], "quantity": p["qty"], "bending_column": bcol,
+                "excel_value": p["bend"]["raw"] if p["bend"] else None, "status": p["bend"]["status"] if p["bend"] else "not_required",
+                "workflow": workflow_label(bool(p["bend"] and p["bend"]["required"]))} for p in parsed]
+    bsum = {"column": bcol, "required": sum(1 for x in preview if x["status"] == "required")}   # kept OUT of `imported` (stable contract)
     if dry_run:
-        return {"ok": True, "dry_run": True, "errors": [], "imported": summary}
+        return {"ok": True, "dry_run": True, "errors": [], "imported": summary, "bending": bsum, "bending_preview": preview}
 
     orders: dict[str, Order] = {}
     subs: dict[str, Suborder] = {}
@@ -168,7 +183,9 @@ def run_import(db: Session, user: User, filename: str, data: bytes, dry_run: boo
         db.add(c)
         db.flush()
         wf.build_default_workflow(db, c, user)
-    return {"ok": True, "dry_run": False, "errors": [], "imported": summary}
+        if p["bend"] is not None:
+            wf.set_bending(db, c, bool(p["bend"]["required"]), user, source="excel")
+    return {"ok": True, "dry_run": False, "errors": [], "imported": summary, "bending": bsum, "bending_preview": preview}
 
 
 # =====================================================================================================
@@ -193,7 +210,7 @@ def export_orders_xlsx(db: Session, order_id: int | None = None) -> bytes:
                    c.material.name if c.material else None, float(c.thickness_mm) if c.thickness_mm is not None else None,
                    float(c.length_mm) if c.length_mm is not None else None, float(c.width_mm) if c.width_mm is not None else None,
                    str(c.delivery_date) if c.delivery_date else None, c.priority,
-                   str(o.expected_delivery) if o.expected_delivery else None, o.priority])
+                   str(o.expected_delivery) if o.expected_delivery else None, o.priority, "Yes" if c.bending_required else "No"])
     for col in ws.columns:
         ws.column_dimensions[col[0].column_letter].width = min(max(len(str(x.value or "")) for x in col) + 2, 40)
     buf = io.BytesIO()
@@ -223,6 +240,7 @@ def run_update(db: Session, user: User, filename: str, data: bytes, dry_run: boo
         return {"ok": False, "errors": [{"row": 1, "error": f"Missing required column(s): {', '.join(missing)}"}], "summary": {}}
 
     materials = {m.name.lower(): m for m in db.scalars(select(Material))}
+    bcol = _bending_col(rows)["column"]
     errors: list[dict] = []
     ops: list[dict] = []
     order_changes: dict[int, dict] = {}
@@ -287,6 +305,12 @@ def run_update(db: Session, user: User, filename: str, data: bytes, dry_run: boo
                 ch["required_qty"] = qty
             except (TypeError, ValueError):
                 errs.append("quantity must be a positive whole number")
+        if bcol and not _blank(r.get(bcol)):           # blank = unchanged here, like every other cell of an update sheet
+            b = normalize_bending(r.get(bcol))
+            if b["status"] == "ambiguous":
+                errs.append(f"bending value '{r.get(bcol)}' is not clear (use Yes/No, 1/0 or leave blank)")
+            else:
+                ch["bending_required"] = b["required"]
         if not _blank(r.get("component_name")):
             ch["name"] = str(r["component_name"]).strip()
         if not _blank(r.get("drawing_number")):
@@ -337,7 +361,7 @@ def run_update(db: Session, user: User, filename: str, data: bytes, dry_run: boo
                 seen_components.add(comp.id)
                 if "required_qty" in ch and ch["required_qty"] < min_allowed_qty(comp):
                     errs.append(f"quantity cannot be below {min_allowed_qty(comp)} (production already recorded)")
-                ch = {k: v for k, v in ch.items() if getattr(comp, k) != v}
+                ch = {k: v for k, v in ch.items() if getattr(comp, k) != v}   # bending_required is compared on the component too
                 ops.append({"row": n, "action": "update", "comp": comp, "changes": ch})
             else:
                 if not sub_no:
@@ -375,7 +399,12 @@ def run_update(db: Session, user: User, filename: str, data: bytes, dry_run: boo
     for op in ops:
         if op["action"] == "update":
             if op["changes"]:
-                apply_component_changes(db, op["comp"], op["changes"])
+                ch = dict(op["changes"])
+                want = ch.pop("bending_required", None)
+                if ch:
+                    apply_component_changes(db, op["comp"], ch)
+                if want is not None:
+                    wf.set_bending(db, op["comp"], want, user, source="excel")
             continue
         sub = op["sub"] or db.scalar(select(Suborder).where(Suborder.suborder_number == op["sub_no"]))
         if sub is None:
@@ -390,4 +419,6 @@ def run_update(db: Session, user: User, filename: str, data: bytes, dry_run: boo
         db.add(c)
         db.flush()
         wf.build_default_workflow(db, c, user)
+        if ch.get("bending_required") is not None:
+            wf.set_bending(db, c, ch["bending_required"], user, source="excel")
     return {"ok": True, "dry_run": False, "errors": [], "summary": summary, "preview": preview}

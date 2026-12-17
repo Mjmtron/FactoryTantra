@@ -159,6 +159,8 @@ def start_step(db: Session, step_id: int, user: User):
     step.started_at = step.started_at or _now()
     step.status = "in_progress" if step.status in ("not_started", "assigned", "on_hold") else step.status
     step.status = compute_status(step) if step.status != "on_hold" else "in_progress"
+    from app.services import handover
+    handover.on_step_started(db, step, user)
     emit(db, "task.changed", {"step_id": step.id, "status": step.status}, permission="orders.read")
     return step
 
@@ -227,16 +229,13 @@ def _clear_working(db: Session, step: ComponentProcess):
 
 
 def _after_status_change(db: Session, step: ComponentProcess, user: User):
+    """v3.1: a completed step no longer sends its own notices. The STAGE (this process for the whole order) decides:
+    grouped progress / one completion notice / handover to the next stage / order-based XP (services/handover.py)."""
     if step.status == "completed":
         step.completed_at = step.completed_at or _now()
         _clear_working(db, step)
-        comp = step.component
-        notify_permission(db, "tasks.assign", "task_completed", f"{step.process.name} completed",
-                          f"{comp.name} (drawing {comp.drawing_number})", {"step_id": step.id})
-        nxt = [s for s in enabled_steps(comp) if s.sequence > step.sequence]
-        if nxt and nxt[0].assigned_user_id:  # tell the next worker their task is now unblocked
-            notify_users(db, [nxt[0].assigned_user_id], "task_ready", "Task ready to start",
-                         f"{nxt[0].process.name}: {comp.name}", {"step_id": nxt[0].id})
+        from app.services import handover
+        handover.after_step_completed(db, step, user)
 
 
 # --------------------------------------------------------------------------- progress update
@@ -267,7 +266,9 @@ def update_progress(db: Session, step_id: int, user: User, completed: int = 0, r
         raise HTTPException(422, f"Select the machine used for {step.process.name}")
     if mid:
         m = db.get(Machine, mid)
-        if m and m.status in ("faulty", "maintenance"):
+        if m is None:
+            raise HTTPException(422, "Machine not found")
+        if m.status in ("faulty", "maintenance"):
             raise HTTPException(409, f"Machine '{m.name}' is {m.status}")
 
     dep = dependency_state(step)
@@ -292,6 +293,7 @@ def update_progress(db: Session, step_id: int, user: User, completed: int = 0, r
     step.completed_qty = new_completed
     step.rejected_qty += rejected
     step.rework_qty = new_rework
+    first_work = step.started_at is None
     if machine_id:
         step.machine_id = machine_id
     if note:
@@ -333,6 +335,13 @@ def update_progress(db: Session, step_id: int, user: User, completed: int = 0, r
 
     recompute_component(db, comp)
     recompute_order_status(db, comp.suborder.order)
+    from app.services import handover
+    if first_work:
+        handover.on_step_started(db, step, user, note)
+    if rework > 0:                                   # urgent issues stay individual notices (never grouped)
+        handover.notify_issue(db, step, user, "rework_issue", f"{rework} piece(s) need rework" + (f" - {note}" if note else ""))
+    elif rejected > 0:
+        handover.notify_issue(db, step, user, "reject_issue", f"{rejected} piece(s) rejected" + (f" - {note}" if note else ""))
     if step.status != old_status:
         _after_status_change(db, step, user)
     emit(db, "production.updated", {"step_id": step.id, "component_id": comp.id, "completed": step.completed_qty,
@@ -385,6 +394,8 @@ def _award(db: Session, user: User, pieces: int):
         earned.append("hundred_pieces")
     if emp.streak_days >= 5:
         earned.append("streak_5")
+    if xp_ledger.get_mode(db) == "order":       # v3.1: no XP for piece counts or for a first partial update; consistency still counts
+        earned = [c for c in earned if c == "streak_5"]
     for code in earned:
         ach = db.scalar(select(Achievement).where(Achievement.code == code))
         if ach and not db.scalar(select(UserAchievement).where(UserAchievement.user_id == user.id,
@@ -441,6 +452,8 @@ def cancel_step(db: Session, step_id: int, user: User, reason: str) -> Component
                      {"step_id": step.id})
     emit(db, "task.changed", {"step_id": step.id, "status": step.status}, permission="orders.read")
     db.flush()
+    from app.services import handover
+    handover.after_workflow_change(db, step, user)
     return step
 
 

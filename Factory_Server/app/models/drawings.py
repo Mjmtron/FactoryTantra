@@ -16,6 +16,12 @@ class DrawingFolder(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_scan_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_scan_error: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # v3.1: human label, optional link to one order, normalised comparison key, last accessibility check
+    label: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("orders.id", ondelete="SET NULL"), index=True)
+    path_key: Mapped[str] = mapped_column(String(1000), default="", server_default="", index=True)
+    last_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    verify_state: Mapped[str] = mapped_column(String(20), default="", server_default="")   # ok|missing|unreadable|unavailable|empty
 
 
 class DrawingFile(Base):

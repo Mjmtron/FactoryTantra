@@ -54,6 +54,13 @@ class ApiClient {
     return r.bodyBytes;
   }
 
+  /// v3.1: POST that returns raw bytes (the cutout-label PDF). Errors are decoded like every other call.
+  Future<List<int>> postBytes(String path, [Object? body]) async {
+    final r = await _send('POST', path, body: body ?? <String, dynamic>{});
+    if (r.status >= 400) _decode(r);
+    return r.bodyBytes;
+  }
+
   Future<TransportResponse> _send(
     String method,
     String path, {

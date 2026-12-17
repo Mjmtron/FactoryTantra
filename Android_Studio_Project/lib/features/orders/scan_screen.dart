@@ -8,6 +8,7 @@ import '../../state/app_state.dart';
 import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
 import 'drawing_viewer_screen.dart';
+import 'part_scan_screen.dart';
 
 /// Scan a component QR with the camera (or type the code). Opens the component with order, drawing, quantity,
 /// material, thickness, processes and status.
@@ -26,14 +27,22 @@ class _ScanScreenState extends State<ScanScreen> {
     _handling = true;
     final app = context.read<AppState>();
     try {
-      final m = RegExp(r'^TANTRA:C:(\d+)$').firstMatch(code.trim());
-      if (m == null) {
-        toast(context, 'That is not a Factory Tantra component code', error: true);
+      final c = code.trim();
+      if (RegExp(r'^TANTRA:L:[A-Za-z2-7]{20}$').hasMatch(c)) {
+        // v3.1 cutout label: unguessable code, the server resolves it to the order's part
+        await app.api.scanCode(c);
+        if (!mounted) return;
+        await Navigator.of(context).push(MaterialPageRoute(builder: (_) => PartScanScreen.byCode(code: c)));
         return;
       }
-      await app.api.scanCode(code.trim()); // validates the code and the permission before opening
+      final m = RegExp(r'^TANTRA:C:(\d+)$').firstMatch(c);
+      if (m == null) {
+        toast(context, 'That is not a Factory Tantra component or label code', error: true);
+        return;
+      }
+      await app.api.scanCode(c); // validates the code and the permission before opening
       if (!mounted) return;
-      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ComponentInfoScreen(componentId: int.parse(m.group(1)!))));
+      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => PartScanScreen.byCode(code: c)));
     } catch (e) {
       if (mounted) toast(context, errText(e), error: true);
     } finally {

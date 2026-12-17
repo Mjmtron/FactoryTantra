@@ -383,6 +383,13 @@ Needs: `orders.write`
 
 Parameters: `cid` (path, required)
 
+### `PUT /components/{cid}/bending`
+Needs: `workflow.configure`
+
+Parameters: `cid` (path, required)
+
+Body (JSON): `required`*: boolean, `reason`: string
+
 ### `GET /components/{cid}/workflow/history`
 Needs: `orders.read`
 
@@ -493,7 +500,7 @@ Needs: `orders.write`
 
 Parameters: `sid` (path, required)
 
-Body (JSON): `name`*: string, `drawing_number`: string, `material_id`: number, `thickness_mm`: number, `length_mm`: number, `width_mm`: number, `required_qty`*: number, `delivery_date`: string, `priority`: number, `process_ids`: array, `template_id`: number
+Body (JSON): `name`*: string, `drawing_number`: string, `material_id`: number, `thickness_mm`: number, `length_mm`: number, `width_mm`: number, `required_qty`*: number, `delivery_date`: string, `priority`: number, `process_ids`: array, `template_id`: number, `bending_required`: boolean
 
 ## production
 
@@ -1133,12 +1140,29 @@ Parameters: `cid` (path, required)
 ### `GET /drawings/folders`
 Needs: `drawings.manage`
 
+Parameters: `order_id` (query)
+
 ### `POST /drawings/folders`
 Needs: `drawings.manage`
 
-Body (JSON): `path`*: string
+Body (JSON): `path`*: string, `label`: string, `order_id`: number
+
+### `GET /drawings/folders/policy`
+Needs: `drawings.manage`
+
+### `PATCH /drawings/folders/{fid}`
+Needs: `drawings.manage`
+
+Parameters: `fid` (path, required)
+
+Body (JSON): `path`: string, `label`: string, `order_id`: number, `is_active`: boolean
 
 ### `DELETE /drawings/folders/{fid}`
+Needs: `drawings.manage`
+
+Parameters: `fid` (path, required)
+
+### `POST /drawings/folders/{fid}/verify`
 Needs: `drawings.manage`
 
 Parameters: `fid` (path, required)
@@ -1155,6 +1179,11 @@ Parameters: `lid` (path, required), `reason` (query)
 
 ### `GET /drawings/my-tasks`
 Needs: any signed-in user
+
+### `GET /drawings/orders/{oid}/availability`
+Needs: `orders.read`
+
+Parameters: `oid` (path, required)
 
 ### `POST /drawings/orders/{oid}/link-unique`
 Needs: `drawings.manage`
@@ -1363,8 +1392,79 @@ Parameters: `days` (query)
 
 ## system
 
+### `POST /components/{cid}/inspections`
+Needs: public
+
+Parameters: `cid` (path, required)
+
+Body (JSON): `result`*: string, `remarks`: string, `rework_instructions`: string, `quantity_checked`: number
+
+### `GET /components/{cid}/inspections`
+Needs: public
+
+Parameters: `cid` (path, required)
+
 ### `GET /health`
 Needs: public
+
+### `POST /labels/{token}/inspections`
+Needs: public
+
+Parameters: `token` (path, required)
+
+Body (JSON): `result`*: string, `remarks`: string, `rework_instructions`: string, `quantity_checked`: number
+
+### `GET /orders/board`
+Needs: public
+
+Parameters: `status` (query), `q` (query), `limit` (query), `offset` (query)
+
+### `POST /orders/{oid}/labels`
+Needs: public
+
+Parameters: `oid` (path, required)
+
+Body (JSON): (free-form JSON)
+
+### `POST /orders/{oid}/labels/pdf`
+Needs: public
+
+Parameters: `oid` (path, required)
+
+Body (JSON): (free-form JSON)
+
+### `GET /orders/{oid}/overview`
+Needs: public
+
+Parameters: `oid` (path, required), `process_id` (query)
+
+### `POST /orders/{oid}/stages/{process_id}/update`
+Needs: public
+
+Parameters: `oid` (path, required), `process_id` (path, required)
+
+Body (JSON): `action`*: string, `part_ids`: array, `note`: string, `machine_id`: number, `client_op_id`: string, `atomic`: boolean, `dry_run`: boolean
+
+### `GET /orders/{oid}/timeline`
+Needs: public
+
+Parameters: `oid` (path, required)
+
+### `GET /orders/{oid}/xp`
+Needs: public
+
+Parameters: `oid` (path, required)
+
+### `GET /workspace/orders`
+Needs: public
+
+### `GET /xp/order-config`
+Needs: public
+
+### `PUT /xp/order-config`
+Needs: public
+
+Body (JSON): (free-form JSON)
 
 ## WebSocket
 

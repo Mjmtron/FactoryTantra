@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
-from app.api import auth, awi, drawings, workspaces, storage, owner, performance, skills, catalog, dashboard, employees, excel, files, insights, templates, imports, inventory, jobtitles, maintenance, notifications, orders, production, reports, sheets, users
+from app.api import orderflow, auth, awi, drawings, workspaces, storage, owner, performance, skills, catalog, dashboard, employees, excel, files, insights, templates, imports, inventory, jobtitles, maintenance, notifications, orders, production, reports, sheets, users
 from app.api.auth import limiter
 from app.core.config import get_settings
 from app.core.db import SessionLocal
@@ -109,7 +109,7 @@ async def _deadline_loop():
             log.exception("deadline scan failed")
 
 
-app = FastAPI(title=get_settings().app_name, version="3.0.0", lifespan=lifespan)
+app = FastAPI(title=get_settings().app_name, version="3.1.1", lifespan=lifespan)
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 app.add_middleware(SlowAPIMiddleware)
@@ -153,6 +153,7 @@ app.include_router(auth.router)
 app.include_router(users.router)
 app.include_router(catalog.router)
 app.include_router(inventory.router)
+app.include_router(orderflow.router)   # before orders: /orders/board must win over /orders/{id}
 app.include_router(orders.router)
 app.include_router(production.router)
 app.include_router(notifications.router)

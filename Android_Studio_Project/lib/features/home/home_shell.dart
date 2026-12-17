@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../orders/order_board_screen.dart';
 import '../inventory/stock_home_screen.dart';
 import '../worker/available_tasks_screen.dart';
 import '../../state/app_state.dart';
@@ -44,6 +45,7 @@ class _HomeShellState extends State<HomeShell> {
       if (s.can('tasks.assign')) _Tab('Tasks', Icons.assignment_ind_outlined, () => const TaskBoardScreen()),
       if (s.can('tasks.claim') && !s.can('tasks.assign')) _Tab('Available', Icons.add_task, () => const AvailableTasksScreen()),
       if (!owner && s.can('production.update_own')) _Tab('Update', Icons.edit_note, () => const BulkUpdateScreen()),
+      if (s.can('orders.read')) _Tab('Board', Icons.view_agenda_outlined, () => const OrderBoardScreen()),
       if (s.can('orders.write')) _Tab('Orders', Icons.receipt_long_outlined, () => const OrdersScreen()),
       if (s.can('inventory.read')) _Tab('Stock', Icons.inventory_2_outlined, () => const StockHomeScreen()),
       if (s.can('employees.read') || s.can('machines.read'))

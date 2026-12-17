@@ -54,8 +54,10 @@ extension V21Api on ApiClient {
     int? companyId,
     String? defaultSuborder,
     int? templateId,
+    String? bendingDefault, // v3.1: 'all' | 'none' | 'manual' when the sheet has no bending column
   }) async {
     final fields = <String, String>{
+      if (bendingDefault != null) 'options': jsonEncode({'bending_default': bendingDefault}),
       if (mapping != null) 'mapping': jsonEncode(mapping),
       if (orderNumber != null && orderNumber.isNotEmpty) 'order_number': orderNumber,
       if (orderId != null) 'order_id': '$orderId',

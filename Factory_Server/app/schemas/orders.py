@@ -63,6 +63,7 @@ class ComponentIn(BaseModel):
     priority: int = Field(default=2, ge=1, le=4)
     process_ids: list[int] | None = None  # None = default workflow; list = custom workflow for this component
     template_id: int | None = None        # copy the steps of a manufacturing process template (wins over process_ids)
+    bending_required: bool | None = None  # v3.1: None = whatever the default workflow / template gives; True/False = decide for THIS part
 
 
 class ComponentPatch(BaseModel):
@@ -113,3 +114,8 @@ class ReserveIn(BaseModel):
 class RequirementIn(BaseModel):
     requirement: str          # required | not_required | skipped
     reason: str = ""
+
+
+class BendingIn(BaseModel):
+    required: bool
+    reason: str = Field(default="", max_length=300)

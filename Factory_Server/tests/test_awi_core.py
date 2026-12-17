@@ -4,6 +4,8 @@ from sqlalchemy import select, text
 from tests.test_production import F, W, assign, prog, ready_designing, step  # noqa: F401 (fixtures)
 from tests.test_integration import mk_worker
 from app.services import xp_engine
+import pytest as _pytest_legacy
+pytestmark = _pytest_legacy.mark.usefixtures("legacy_xp")   # these tests verify the per-piece XP modes
 
 
 # ---------------------------------------------------------------- pure engine
