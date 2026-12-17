@@ -1,6 +1,7 @@
 """Password hashing and JWT helpers. Plain-text passwords are never stored."""
 from datetime import datetime, timedelta, timezone
-from jose import jwt, JWTError
+import jwt
+from jwt import PyJWTError as JWTError
 from passlib.context import CryptContext
 from app.core.config import get_settings
 
@@ -32,7 +33,8 @@ def make_refresh_token(user_id: int, session_id: int) -> str:
 
 def decode_token(token: str, kind: str) -> dict | None:
     try:
-        data = jwt.decode(token, get_settings().secret_key, algorithms=[ALGO])
+        # algorithms is pinned (never taken from the token header); exp and a present "sub" are required
+        data = jwt.decode(token, get_settings().secret_key, algorithms=[ALGO], options={"require": ["exp", "sub"]})
     except JWTError:
         return None
     return data if data.get("typ") == kind else None

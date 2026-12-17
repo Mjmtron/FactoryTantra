@@ -162,7 +162,7 @@ class OrderDetailScreen extends StatelessWidget {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Text(
               status == 'completed' || status == 'cancelled'
-                  ? 'The order disappears from every list. Production history is kept, so it can be restored later.'
+                  ? 'The order moves to the Order bin and can be restored later.'
                   : 'Use this for an order entered by mistake. A running order that already has production must be cancelled first.',
               style: const TextStyle(fontSize: 12),
             ),

@@ -71,7 +71,7 @@ describe("api client", () => {
     const f = vi.spyOn(globalThis, "fetch").mockResolvedValue(json(200, { ok: 1 }));
     await api("/x");
     const h = (f.mock.calls[0][1] as RequestInit).headers as Record<string, string>;
-    expect(h.Authorization).toBe("Bearer old"); expect(h["X-Client-Platform"]).toBe("desktop"); expect(h["X-Client-Version"]).toBe("4.0.0");
+    expect(h.Authorization).toBe("Bearer old"); expect(h["X-Client-Platform"]).toBe("desktop"); expect(h["X-Client-Version"]).toBe("4.3.0");
   });
   it("refreshes once on 401 with the CSRF header, then retries", async () => {
     const f = vi.spyOn(globalThis, "fetch")

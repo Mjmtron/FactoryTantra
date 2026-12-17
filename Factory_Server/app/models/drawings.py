@@ -71,3 +71,30 @@ class ComponentDrawing(Base):
     superseded_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     reason: Mapped[str] = mapped_column(Text, default="", server_default="")
     review_note: Mapped[str] = mapped_column(Text, default="", server_default="")   # e.g. "file changed on disk - approve new version"
+
+
+class DrawingAlias(Base):
+    """V4.0 administrator-managed alias: a folder/company/product/variant spelling that means the same thing as a canonical name."""
+    __tablename__ = "drawing_aliases"
+    __table_args__ = (UniqueConstraint("kind", "alias_key", name="uq_drawing_alias_kind_key"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(10))          # company | product | variant
+    alias: Mapped[str] = mapped_column(String(300))
+    alias_key: Mapped[str] = mapped_column(String(300))
+    canonical: Mapped[str] = mapped_column(String(300))
+    canonical_key: Mapped[str] = mapped_column(String(300), index=False)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class OrderDrawingFolder(Base):
+    """V4.2: which drawing folder(s) hold the PDFs of an order. Folder = <root>/<company>/<variant>; an order may use several folders and a
+    folder may serve several orders. Detaching only removes this link: the folder, its indexed files and existing drawing links stay."""
+    __tablename__ = "order_drawing_folders"
+    __table_args__ = (UniqueConstraint("order_id", "folder_id", "subpath", name="uq_order_drawing_folder"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), index=True)
+    folder_id: Mapped[int] = mapped_column(ForeignKey("drawing_folders.id", ondelete="CASCADE"), index=True)
+    subpath: Mapped[str] = mapped_column(String(1000), default="", server_default="")   # "" = the whole registered folder; else a sub-folder of it
+    linked_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    linked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

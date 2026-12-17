@@ -6,7 +6,7 @@ from sqlalchemy import CheckConstraint, Date, DateTime, ForeignKey, Numeric, Str
 from sqlalchemy.orm import Mapped, mapped_column
 from app.core.db import Base
 
-COST_KINDS = ("material", "labour", "machine", "electricity", "outsourced", "rework", "other")
+COST_KINDS = ("material", "labour", "machine", "electricity", "outsourced", "transportation", "rework", "other")   # v4.1: + transportation
 
 
 class OrderFinancial(Base):

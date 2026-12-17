@@ -1,0 +1,27 @@
+{
+  "id": "first-excel-import",
+  "title": "Your first Excel import",
+  "roles": [
+    "admin",
+    "owner"
+  ],
+  "version": "4.0.0",
+  "steps": [
+    {
+      "title": "Choose the file",
+      "body": "Pick your .xlsx file. The columns are recognised automatically."
+    },
+    {
+      "title": "Preview",
+      "body": "Press Preview changes. Nothing is saved yet."
+    },
+    {
+      "title": "Fix and decide",
+      "body": "Read the Details column. Any error blocks the whole import: fix the sheet and preview again. Choose a decision for flagged rows."
+    },
+    {
+      "title": "Commit",
+      "body": "Press Commit import to save everything in one step, or Reject to cancel."
+    }
+  ]
+}

@@ -6,6 +6,7 @@ import { Badge, Button, Dialog, DialogContent, Field, Input, Notice, Select, Spi
 import { DataTable } from "@/components/DataTable";
 import { ErrorNotice, PageHeader, TutorialBanner } from "@/components/Page";
 import { fmtDate } from "@/lib/utils";
+import { EmployeeEditor } from "@/components/EmployeeEditor";
 
 type Mode = "active" | "deactivated" | "archived";
 
@@ -16,6 +17,7 @@ export default function Employees() {
   const roles = useLoad(() => get<any[]>("/roles"), []);
   const [creating, setCreating] = useState(false);
   const [confirm, setConfirm] = useState<{ kind: "deactivate" | "reactivate" | "archive" | "unarchive" | "delete"; u: any; check?: any } | null>(null);
+  const [editing, setEditing] = useState<any | null>(null);
   const a = useAction();
 
   const ask = async (kind: any, u: any) => {
@@ -44,6 +46,7 @@ export default function Employees() {
             ...(tab !== "active" ? [{ key: "deactivated_at", label: "Deactivated", render: (u: any) => fmtDate(u.deactivated_at) }] : []),
             { key: "actions", label: "", render: (u) => (
               <div className="flex flex-wrap gap-1">
+                {has("employees.read") && <Button size="sm" variant="outline" onClick={() => setEditing(u)}>{has("employees.write") ? "Edit" : "View"}</Button>}
                 {tab === "active" && has("users.deactivate") && <Button size="sm" variant="outline" onClick={() => ask("deactivate", u)}>Deactivate</Button>}
                 {tab === "deactivated" && has("users.deactivate") && <><Button size="sm" onClick={() => ask("reactivate", u)}>Reactivate</Button><Button size="sm" variant="outline" onClick={() => ask("archive", u)}>Archive</Button></>}
                 {tab === "archived" && has("users.deactivate") && <><Button size="sm" onClick={() => ask("reactivate", u)}>Reactivate</Button><Button size="sm" variant="outline" onClick={() => ask("unarchive", u)}>Unarchive</Button></>}
@@ -65,6 +68,7 @@ export default function Employees() {
           </div>}
         </DialogContent>
       </Dialog>
+      <EmployeeEditor user={editing} onClose={() => setEditing(null)} onSaved={() => list.reload()} />
       <CreateUser open={creating} roles={roles.data || []} onClose={() => setCreating(false)} onDone={() => { setCreating(false); list.reload(); }} />
     </div>
   );
@@ -72,8 +76,11 @@ export default function Employees() {
 
 function CreateUser({ open, roles, onClose, onDone }: { open: boolean; roles: any[]; onClose: () => void; onDone: () => void }) {
   const a = useAction();
-  const [f, setF] = useState({ username: "", password: "", full_name: "", role: "employee" });
-  const submit = async (e: React.FormEvent) => { e.preventDefault(); const r = await a.run(() => post("/users", f)); if (r) { setF({ username: "", password: "", full_name: "", role: "employee" }); onDone(); } };
+  const depts = useLoad(() => get<any[]>("/departments"), []);
+  const titles = useLoad(() => get<any[]>("/job-titles"), []);
+  const empty = { username: "", password: "", full_name: "", role: "employee", department_id: "", job_title_id: "" };
+  const [f, setF] = useState(empty);
+  const submit = async (e: React.FormEvent) => { e.preventDefault(); const r = await a.run(() => post("/users", { ...f, department_id: f.department_id === "" ? null : Number(f.department_id), job_title_id: f.job_title_id === "" ? null : Number(f.job_title_id) })); if (r) { setF(empty); onDone(); } };
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent title="New account" description="Each person gets their own account. Developer accounts need a password of 12+ characters with letters and digits.">
@@ -82,6 +89,8 @@ function CreateUser({ open, roles, onClose, onDone }: { open: boolean; roles: an
           <Field label="Full name"><Input required value={f.full_name} onChange={(e) => setF({ ...f, full_name: e.target.value })} /></Field>
           <Field label="Username"><Input required value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} /></Field>
           <Field label="Temporary password"><Input required type="password" autoComplete="new-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></Field>
+          <Field label="Department"><Select value={f.department_id} onChange={(e) => setF({ ...f, department_id: e.target.value })} className="w-full"><option value="">No department</option>{(depts.data || []).filter((d) => d.is_active !== false).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</Select></Field>
+          <Field label="Job title"><Select value={f.job_title_id} onChange={(e) => setF({ ...f, job_title_id: e.target.value })} className="w-full"><option value="">No job title</option>{(titles.data || []).filter((t) => t.is_active !== false).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Select></Field>
           <Field label="Role"><Select value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })} className="w-full">{roles.map((r) => <option key={r.name}>{r.name}</option>)}</Select></Field>
           <div className="flex justify-end gap-2"><Button type="button" variant="outline" onClick={onClose}>Cancel</Button><Button type="submit" loading={a.busy}>Create</Button></div>
         </form>

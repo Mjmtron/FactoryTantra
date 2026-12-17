@@ -149,6 +149,17 @@ class AppState extends ChangeNotifier {
     await store.putCache('me', jsonEncode(j));
   }
 
+  /// V4.0 emergency check: GET /status needs no sign-in. Returns {backend, database, version}, or null when the server cannot be reached
+  /// (check Tailscale, that the factory computer is on, and the server address).
+  Future<Map<String, dynamic>?> publicStatus() async {
+    try {
+      final j = await api.request('GET', '/status', auth: false);
+      return j is Map ? Map<String, dynamic>.from(j) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> reloadProfile() async {
     try {
       await _loadMe();

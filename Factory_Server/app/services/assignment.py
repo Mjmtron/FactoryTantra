@@ -43,7 +43,8 @@ CLOSED_STATUSES = ("completed", "cancelled")
 
 
 def _perm_ok(u: User) -> bool:
-    return any(p.code == "production.update_own" for p in u.role.permissions)
+    from app.core.permissions import NON_FLOOR_ROLES
+    return not u.is_non_floor and any(p.code == "production.update_own" for p in u.role.permissions)
 
 
 def eligible_users(db: Session, process_id: int) -> list[User]:
@@ -277,22 +278,39 @@ def can_user_work(db: Session, user: User, process_id: int) -> bool:
     return any(u.id == user.id for u in eligible_users(db, process_id))
 
 
+def can_user_work_step(db: Session, user: User, step: ComponentProcess) -> bool:
+    """V4.2: eligible for the task's process, OR in a department the task was opened to (per-task department access)."""
+    if can_user_work(db, user, step.process_id):
+        return True
+    from app.services import task_departments as td
+    return td.user_has_access(db, user, step)
+
+
 def available_tasks(db: Session, user: User) -> list[tuple[ComponentProcess, dict]]:
     """Unassigned, claimable-looking tasks this employee is eligible for, most urgent first.
     `ready` says whether upstream steps allow work to start now (only ready tasks can be claimed)."""
     from app.services.workflow import dependency_state
+    from app.models.production import TaskParticipant
+    from app.services import task_sharing as ts
+    mine = set(db.scalars(select(TaskParticipant.component_process_id).where(TaskParticipant.user_id == user.id)))
+    counts = dict(db.execute(select(TaskParticipant.component_process_id, func.count()).group_by(TaskParticipant.component_process_id)).all())
+    # v4.1: department work is SHARED - a task someone already started stays visible to the rest of the department until it is
+    # finished. Tasks you already take part in are in "my work" instead.
     q = (select(ComponentProcess).join(Component).join(Suborder).join(Order)
-         .where(ComponentProcess.assigned_user_id.is_(None), ComponentProcess.is_enabled.is_(True),
+         .where(ComponentProcess.is_enabled.is_(True),
                 ComponentProcess.status.notin_(CLOSED_STATUSES), Order.status.in_(["open", "in_progress"])))
     out = []
     elig: dict[int, bool] = {}
     for s in db.scalars(q).unique():
+        if s.id in mine or s.assigned_user_id == user.id:
+            continue
         if s.process_id not in elig:
             elig[s.process_id] = can_user_work(db, user, s.process_id)
-        if not elig[s.process_id] or s.pending_qty <= 0:
+        if s.pending_qty <= 0 or not (elig[s.process_id] or can_user_work_step(db, user, s)):
             continue
         dep = dependency_state(s)
-        out.append((s, {"ready": dep["ok"], "waiting_for": dep["reason"], "estimated_minutes": round(step_minutes(s), 1)}))
+        out.append((s, {"ready": dep["ok"], "waiting_for": dep["reason"], "estimated_minutes": round(step_minutes(s), 1),
+                        "shared": s.assigned_user_id is not None, "participants": int(counts.get(s.id, 0))}))
     out.sort(key=lambda t: _urgency(t[0]))
     return out
 
@@ -306,10 +324,9 @@ def claim_task(db: Session, user: User, task_id: int) -> ComponentProcess:
     from app.services.workflow import dependency_state
     db.scalar(select(User.id).where(User.id == user.id).with_for_update(of=User))
     step = prod.get_step_locked(db, task_id)
-    if step.assigned_user_id is not None:
-        if step.assigned_user_id == user.id:
-            raise HTTPException(409, "This task is already assigned to you")
-        raise HTTPException(409, "This task was just taken by another employee")
+    from app.services import task_sharing as ts
+    if step.assigned_user_id == user.id or (step.assigned_user_id is not None and ts.is_participant(db, step.id, user.id)):
+        return step                                    # v4.1: idempotent - already taking part
     if not step.is_enabled or step.status in CLOSED_STATUSES:
         raise HTTPException(409, "This task is no longer available")
     if step.component.suborder.order.status not in ("open", "in_progress"):
@@ -318,7 +335,7 @@ def claim_task(db: Session, user: User, task_id: int) -> ComponentProcess:
     if e is None or e.availability in CLAIM_BLOCKED_STATES:
         raise HTTPException(409, "Your availability is set to " +
                             (e.availability.replace("_", " ") if e else "unavailable") + " - change it before claiming tasks")
-    if not can_user_work(db, user, step.process_id):
+    if not can_user_work_step(db, user, step):
         raise HTTPException(403, f"You are not eligible for '{step.process.name}' (ask an administrator to link your job title or department)")
     active = open_task_counts(db).get(user.id, 0)
     if active >= e.max_active_tasks and not holds_stage(db, user.id, step.component.suborder.order_id, step.process_id):
@@ -328,10 +345,11 @@ def claim_task(db: Session, user: User, task_id: int) -> ComponentProcess:
         raise HTTPException(409, f"This task cannot start yet: {dep['reason']}")
     from app.services import skills as sk
     sk.check_claim(db, step, user)
-    step.assigned_user_id = user.id
-    step.claimed_at = datetime.now(timezone.utc)
-    if step.status == "not_started":
-        step.status = "assigned"
+    if step.assigned_user_id is not None:               # v4.1: someone already leads it -> you JOIN (work is shared, never locked)
+        ts.ensure_participant(db, step, user, "self_join")
+        db.flush()
+        return step
+    ts.ensure_participant(db, step, user, "claim", record_audit=False)   # first one in becomes lead + participant (task.claim is audited below)
     audit(db, user, "task.claim", "component_process", step.id,
           {"assignee": user.id, "process": step.process.name, "component_id": step.component_id})
     emit(db, "task.changed", {"step_id": step.id, "status": step.status}, permission="orders.read")

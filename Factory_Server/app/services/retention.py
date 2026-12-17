@@ -58,6 +58,8 @@ def run_cleanup(db: Session, dry_run: bool = False) -> dict:
             return
         n = _count(db, model, *where)
         if n and not dry_run and delete_rows:
+            if name == "audit_logs":      # v4.3: the DB trigger only lets THIS retention delete audit rows (transaction-local flag)
+                db.execute(text("select set_config('tantra.allow_audit_purge', 'on', true)"))
             db.execute(delete(model).where(*where).execution_options(synchronize_session=False))
         res[name] = n
 

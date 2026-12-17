@@ -1,0 +1,26 @@
+{
+  "id": "admin-machines",
+  "title": "Machines",
+  "description": "Machine status and faults.",
+  "roles": [
+    "admin",
+    "owner"
+  ],
+  "module": "machines",
+  "version": "4.0.0",
+  "tags": [
+    "machine",
+    "fault",
+    "maintenance"
+  ],
+  "errors": [],
+  "related": [],
+  "tutorial": null,
+  "verification": "tested",
+  "steps": [
+    {
+      "title": "View",
+      "body": "**Machines** lists every machine with its status. Faults, status changes and maintenance recorded in the system appear in the machine history."
+    }
+  ]
+}

@@ -1,7 +1,8 @@
 """Task cards, task actions, progress & bulk updates, offline sync replay."""
 from fastapi import APIRouter, Depends, HTTPException
+from datetime import date
 from sqlalchemy.orm import object_session
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 from app.api.deps import current_user, has, require
 from app.core.db import get_db
@@ -11,6 +12,9 @@ from app.schemas.production import (AssignIn, BlockIn, BulkIn, HoldIn, IssueIn, 
 from app.services import assignment as asg
 from app.services.settings import REQUIRE_MACHINE, require_machine_enabled, AUTO_ASSIGN, auto_assign_enabled, set_setting
 from app.services import production as prod
+from app.services import task_sharing as ts
+from app.services import task_departments as td
+from pydantic import BaseModel
 from app.services.audit import audit
 from app.services.notify import notify_permission
 
@@ -26,8 +30,16 @@ def task_out(s: ComponentProcess) -> dict:
             "order_number": o.order_number, "suborder_number": c.suborder.suborder_number,
             "delivery_deadline": c.delivery_date or c.suborder.delivery_date or o.expected_delivery,
             "priority": min(c.priority, c.suborder.priority, o.priority), "stage": s.process.name,
+            "extra_departments": td.names_for(object_session(s), s.id),
             "requires_machine": s.process.requires_machine,
             "machine_required": bool(s.process.requires_machine and require_machine_enabled(object_session(s)))}
+
+
+def _prio_key(r: dict):
+    """Highest priority first (1 = urgent ... 4 = low), then nearest deadline, then workflow order. Priority is NEVER derived
+    from creation or delivery date; those only break ties inside one priority level."""
+    dl = r.get("delivery_deadline")
+    return (r["priority"], dl is None, dl or date.max, r["task_id"])
 
 
 def _task_query():
@@ -38,10 +50,13 @@ def _task_query():
 
 @router.get("/tasks/mine")
 def my_tasks(include_done: bool = False, db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)):
-    q = _task_query().where(ComponentProcess.assigned_user_id == user.id)
+    from app.models.production import TaskParticipant
+    joined = select(TaskParticipant.component_process_id).where(TaskParticipant.user_id == user.id)
+    q = _task_query().where(or_(ComponentProcess.assigned_user_id == user.id, ComponentProcess.id.in_(joined)))   # v4.1: shared tasks too
     rows = [task_out(s) for s in db.scalars(q).unique()]
     if not include_done:
         rows = [r for r in rows if r["status"] not in ("completed", "cancelled")]
+    rows.sort(key=_prio_key)
     return rows
 
 
@@ -88,6 +103,95 @@ def claim(tid: int, db: Session = Depends(get_db, scope="function"), user: User 
     return task_out(asg.claim_task(db, user, tid))
 
 
+@router.post("/tasks/{tid}/join")
+def join(tid: int, db: Session = Depends(get_db, scope="function"), user: User = Depends(require("tasks.claim"))):
+    """v4.1: take part in a department task (also what 'claim' does when someone already leads it). Permanent: there is no leave."""
+    return task_out(asg.claim_task(db, user, tid))
+
+
+class ShareIn(BaseModel):
+    user_id: int
+
+
+@router.post("/tasks/{tid}/share")
+def share(tid: int, body: ShareIn, db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)):
+    """v4.1: a participant (or manager) brings another eligible department member onto the task."""
+    step = prod.get_step_locked(db, tid)
+    return {"added": ts.share(db, step, user, body.user_id), "participants": ts.participants(db, step)}
+
+
+@router.get("/tasks/{tid}/participants")
+def task_participants(tid: int, db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)):
+    step = db.get(ComponentProcess, tid)
+    if not step:
+        raise HTTPException(404, "Task step not found")
+    if not (has(user, "tasks.assign") or has(user, "production.update_any") or ts.can_contribute(db, user, step)):
+        raise HTTPException(403, "Not allowed")
+    return ts.participants(db, step)
+
+
+@router.get("/tasks/{tid}/colleagues")
+def task_colleagues(tid: int, db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)):
+    step = db.get(ComponentProcess, tid)
+    if not step:
+        raise HTTPException(404, "Task step not found")
+    if not (has(user, "tasks.assign") or ts.is_participant(db, step.id, user.id)):
+        raise HTTPException(403, "Only a participant (or a manager) can share this task")
+    return ts.colleagues(db, step, user)
+
+
+class DepartmentAccessIn(BaseModel):
+    department_id: int
+    reason: str = ""
+
+
+@router.get("/tasks/{tid}/departments")
+def task_departments(tid: int, db: Session = Depends(get_db, scope="function"), user: User = Depends(require("tasks.assign"))):
+    """V4.2: departments this one task was opened to (besides the process's own)."""
+    step = db.get(ComponentProcess, tid)
+    if not step:
+        raise HTTPException(404, "Task step not found")
+    return td.listing(db, step)
+
+
+@router.put("/tasks/{tid}/departments")
+def open_task_to_department(tid: int, body: DepartmentAccessIn, db: Session = Depends(get_db, scope="function"),
+                            user: User = Depends(require("tasks.assign"))):
+    """V4.2: let another department take this ONE task too (adds access; the normal eligibility stays). Reason required."""
+    step = prod.get_step_locked(db, tid)
+    if not prod.in_scope(db, user, step):
+        raise HTTPException(403, "You may not change tasks for this process/department")
+    added = td.add(db, user, step, body.department_id, body.reason)
+    return {"added": added, "departments": td.listing(db, step)}
+
+
+@router.delete("/tasks/{tid}/departments/{department_id}")
+def close_task_to_department(tid: int, department_id: int, reason: str = "", db: Session = Depends(get_db, scope="function"),
+                             user: User = Depends(require("tasks.assign"))):
+    """V4.2: take that department's extra access away again. Anyone who already took part stays a participant."""
+    step = prod.get_step_locked(db, tid)
+    if not prod.in_scope(db, user, step):
+        raise HTTPException(403, "You may not change tasks for this process/department")
+    removed = td.remove(db, user, step, department_id, reason)
+    if not removed:
+        raise HTTPException(404, "That department has no extra access to this task")
+    return {"removed": True, "departments": td.listing(db, step)}
+
+
+@router.get("/tasks/department")
+def department_tasks(include_done: bool = False, db: Session = Depends(get_db, scope="function"), user: User = Depends(require("tasks.claim"))):
+    """v4.1: every open task of the processes this employee is eligible for - whoever else already works on it."""
+    from app.models.production import TaskParticipant
+    out = []
+    for s in db.scalars(_task_query()).unique():
+        if not include_done and s.status in ("completed", "cancelled"):
+            continue
+        if s.component.suborder.order.status not in ("open", "in_progress") or not ts.is_department_member(db, user, s):
+            continue
+        out.append({**task_out(s), "participants": len(ts.participants(db, s)), "i_joined": ts.is_participant(db, s.id, user.id)})
+    return out
+
+
 @router.post("/tasks/{tid}/cancel")
 def cancel(tid: int, body: CancelTaskIn, db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)):
     return task_out(prod.cancel_step(db, tid, user, body.reason))
@@ -127,7 +231,16 @@ def complete(tid: int, db: Session = Depends(get_db, scope="function"), user: Us
 def progress(tid: int, body: ProgressIn, db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)):
     log = prod.update_progress(db, tid, user, **body.model_dump())
     step = db.get(ComponentProcess, tid)
-    return {"log_id": log.id, "xp_awarded": log.xp_awarded, "task": task_out(step)}
+    from app.services import undo
+    return {"log_id": log.id, "xp_awarded": log.xp_awarded, "task": task_out(step), "undo": undo.window_info(db, log)}
+
+
+@router.post("/tasks/updates/{log_id}/undo")
+def undo_update(log_id: int, db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)):
+    """v4.3: reverse your own latest update within 60 seconds (see services/undo.py for every safety rule)."""
+    from app.services import undo
+    res = undo.undo_log(db, user, log_id)
+    return {**res, "task": task_out(db.get(ComponentProcess, res["task_id"]))}
 
 
 @router.post("/tasks/bulk-progress")
@@ -149,11 +262,25 @@ def report_issue(tid: int, body: IssueIn, db: Session = Depends(get_db, scope="f
 
 
 @router.get("/tasks/{tid}/logs")
-def task_logs(tid: int, db: Session = Depends(get_db, scope="function"), _=Depends(require("orders.read"))):
-    rows = db.scalars(select(ProductionLog).where(ProductionLog.component_process_id == tid).order_by(ProductionLog.id))
-    return [{"id": r.id, "user_id": r.user_id, "completed": r.completed_delta, "rejected": r.rejected_delta,
-             "rework": r.rework_delta, "rejection_mode": r.rejection_mode, "status_after": r.status_after,
-             "xp": r.xp_awarded, "note": r.note, "at": r.created_at} for r in rows]
+def task_logs(tid: int, db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)):
+    """Append-only activity history of a task step. Readable by managers (orders.read) and by everyone who may work on it (v4.1)."""
+    step = db.get(ComponentProcess, tid)
+    if not step:
+        raise HTTPException(404, "Task step not found")
+    if not (has(user, "orders.read") or ts.can_contribute(db, user, step)):
+        raise HTTPException(403, "Not allowed")
+    rows = list(db.scalars(select(ProductionLog).where(ProductionLog.component_process_id == tid).order_by(ProductionLog.id)))
+    names = {u.id: (u.full_name, u.employee.id if u.employee else None) for u in db.scalars(select(User).join(
+        ProductionLog, ProductionLog.user_id == User.id).where(ProductionLog.component_process_id == tid)).unique()}
+    out, prev = [], None
+    for r in rows:
+        out.append({"id": r.id, "user_id": r.user_id, "employee": names.get(r.user_id, ("", None))[0],
+                    "employee_id": names.get(r.user_id, ("", None))[1], "task_id": tid, "department": step.process.name,
+                    "completed": r.completed_delta, "rejected": r.rejected_delta, "rework": r.rework_delta,
+                    "rejection_mode": r.rejection_mode, "status_before": prev, "status_after": r.status_after,
+                    "xp": r.xp_awarded, "note": r.note, "at": r.created_at})
+        prev = r.status_after or prev
+    return out
 
 
 # ------------------------------------------------------------------------------ offline replay

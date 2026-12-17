@@ -230,6 +230,41 @@ def delete_machine(mid: int, db: Session = Depends(get_db, scope="function"), u:
     return _delete(db, m, u)
 
 
+class MachinePatchIn(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    category: str | None = None
+    department_id: int | None = None
+    clear_department: bool = False
+
+
+@router.patch("/machines/{mid}")
+def update_machine(mid: int, body: MachinePatchIn, db: Session = Depends(get_db, scope="function"), u: User = Depends(require("machines.write"))):
+    """v4.1: rename a machine / change its category or department. Status changes keep their own audited endpoint."""
+    m = db.get(Machine, mid)
+    if not m or not m.is_active:
+        raise HTTPException(404, "Machine not found")
+    changes = {}
+    if body.name is not None:
+        name = body.name.strip()
+        if not name:
+            raise HTTPException(422, "name required")
+        if db.scalar(select(Machine).where(func.lower(Machine.name) == name.lower(), Machine.id != mid)):
+            raise HTTPException(409, "Another machine has that name")
+        m.name = changes["name"] = name
+    if body.category is not None:
+        m.category = changes["category"] = body.category.strip()
+    if body.clear_department:
+        m.department_id = None
+        changes["department_id"] = None
+    elif body.department_id is not None:
+        if not db.get(Department, body.department_id):
+            raise HTTPException(422, "Unknown department")
+        m.department_id = changes["department_id"] = body.department_id
+    audit(db, u, "machine.update", "machine", mid, changes)
+    db.flush()
+    return _mach(m)
+
+
 @router.post("/machines/{mid}/report-fault")
 def report_fault(mid: int, body: FaultReportIn, db: Session = Depends(get_db, scope="function"),
                  u: User = Depends(require("machines.report"))):

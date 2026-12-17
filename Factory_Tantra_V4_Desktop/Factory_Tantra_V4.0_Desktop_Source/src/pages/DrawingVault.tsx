@@ -25,7 +25,11 @@ export default function DrawingVault() {
       <TutorialBanner id="first-drawing-folder" />
       <ErrorNotice error={a.error || status.error} />
       {a.ok && <Notice kind="success">{a.ok}</Notice>}
-      {s && !s.approved_roots_configured && <Notice kind="warning" title="Folder browsing is not enabled">Ask the owner to set DRAWING_ALLOWED_ROOTS in the server's .env, then restart the server. You can still register a folder by typing its path.</Notice>}
+      {s && !s.approved_roots_configured && <Notice kind="warning" title="Folder browsing is not enabled">
+        This server has no approved drawing folders (DRAWING_ALLOWED_ROOTS is empty). {s.config && <>It looked for its settings in <code className="break-all">{s.config.env_file}</code> ({s.config.env_file_found ? "file found" : <strong>file NOT found</strong>}). </>}
+        If you just edited <code>.env</code>: restart the server, and make sure you edited the <code>.env</code> shown above, not a copy in another folder. You can still register a folder by typing its path.</Notice>}
+      {s?.config?.roots?.filter((r: any) => r.exists === false || r.exists === null).map((r: any) => <Notice key={r.path} kind="warning" title="An approved folder is not reachable from the server">
+        <code className="break-all">{r.path}</code> {r.exists === null ? "did not answer in time (network share offline?)." : "does not exist on the server computer. The path must exist on the PC that runs the server."}</Notice>)}
       {s && <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-6" data-testid="scan-status">
         {[["Last scan", s.last_scan_at ? fmtDate(s.last_scan_at, true) : "never"], ["PDFs indexed", s.total_indexed], ["New", last?.new ?? "–"], ["Modified", last?.modified ?? "–"], ["Missing", s.missing_files], ["Duplicates", s.duplicate_files]].map(([k, v]) => (
           <Card key={String(k)}><CardContent className="p-3"><p className="text-xs text-muted-foreground">{k}</p><p className="text-lg font-semibold tabular-nums">{String(v)}</p></CardContent></Card>))}
@@ -45,14 +49,16 @@ export default function DrawingVault() {
 
 function Folders({ rows, loading, reload }: { rows: any[]; loading: boolean; reload: () => void }) {
   const a = useAction();
+  const [checks, setChecks] = useState<Record<number, any>>({});   // (hooks must stay above the early return)
   if (loading) return <Spinner />;
-  const verify = async (id: number) => { await a.run(() => post(`/drawings/folders/${id}/verify`, {}), "Folder checked."); reload(); };
+  const verify = async (id: number) => { const r: any = await a.run(() => post(`/drawings/folders/${id}/verify`, {}), "Folder checked."); if (r?.access) setChecks((c) => ({ ...c, [id]: r.access })); reload(); };
+  const reactivate = async (id: number) => { const r = await a.run(() => patch(`/drawings/folders/${id}`, { is_active: true }), "Folder is active again."); if (r) { await post("/drawings/scan", {}).catch(() => {}); reload(); } };
   const remove = async (id: number) => { if (window.confirm("Stop watching this folder? Indexed drawings and approved links are kept.")) { await a.run(() => del(`/drawings/folders/${id}`)); reload(); } };
   return <div className="space-y-2"><ErrorNotice error={a.error} />{a.ok && <Notice kind="success">{a.ok}</Notice>}
     <DataTable rows={rows} empty="No folder is registered yet. Use Browse Drawing Library to pick your reference-PDF root folder."
       cols={[{ key: "label", label: "Label" }, { key: "path", label: "Folder" }, { key: "order_id", label: "Order", render: (r) => (r.order_id ? `#${r.order_id}` : <Badge tone="info">library</Badge>) },
-        { key: "verify_state", label: "State", render: (r) => <Badge tone={r.verify_state === "ok" ? "good" : "warn"}>{r.verify_state || "unknown"}</Badge> }, { key: "last_scan_at", label: "Last scan", render: (r) => fmtDate(r.last_scan_at, true) },
-        { key: "act", label: "", render: (r) => <div className="flex gap-1"><Button size="sm" variant="outline" onClick={() => verify(r.id)}>Check</Button><Button size="sm" variant="ghost" onClick={() => remove(r.id)}>Remove</Button></div> }]} /></div>;
+        { key: "verify_state", label: "State", render: (r) => <div>{!r.is_active ? <Badge tone="bad">removed</Badge> : <Badge tone={r.verify_state === "ok" ? "good" : "warn"}>{r.verify_state || "unknown"}</Badge>}<span className="ml-2 text-xs text-muted-foreground">{r.files} PDF(s) indexed</span>{checks[r.id] && <p className="mt-1 max-w-xs text-xs text-muted-foreground" data-testid="folder-check">{checks[r.id].pdf_count} PDF(s) found{checks[r.id].message ? `. ${checks[r.id].message}` : "."}</p>}</div> }, { key: "last_scan_at", label: "Last scan", render: (r) => fmtDate(r.last_scan_at, true) },
+        { key: "act", label: "", render: (r) => <div className="flex gap-1"><Button size="sm" variant="outline" onClick={() => verify(r.id)}>Check</Button>{r.is_active ? <Button size="sm" variant="ghost" onClick={() => remove(r.id)}>Remove</Button> : <Button size="sm" onClick={() => reactivate(r.id)}>Re-activate</Button>}</div> }]} /></div>;
 }
 
 function BrowseDialog({ open, onClose, onRegistered }: { open: boolean; onClose: () => void; onRegistered: () => void }) {

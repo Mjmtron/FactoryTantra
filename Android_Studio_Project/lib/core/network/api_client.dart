@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import '../app_info.dart';
 import 'api_exception.dart';
 import 'http_transport.dart';
 import 'token_store.dart';
@@ -69,7 +70,11 @@ class ApiClient {
     bool auth = true,
     bool retried = false,
   }) async {
-    final headers = <String, String>{'Accept': 'application/json'};
+    final headers = <String, String>{
+      'Accept': 'application/json',
+      'X-Client-Platform': appPlatform, // V4.0: lets the Developer Console list which app versions are in use
+      'X-Client-Version': appVersion,
+    };
     List<int>? bytes;
     if (body != null) {
       headers['Content-Type'] = 'application/json';
@@ -178,6 +183,8 @@ class ApiClient {
         _uri(path),
         headers: {
           'Accept': 'application/json',
+          'X-Client-Platform': appPlatform,
+          'X-Client-Version': appVersion,
           'Content-Type': 'multipart/form-data; boundary=$boundary',
           if (t != null) 'Authorization': 'Bearer $t',
         },

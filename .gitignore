@@ -31,3 +31,6 @@ desktop.ini
 Factory_Server/storage/cache/*
 Factory_Server/storage/tmp/*
 Factory_Server/storage/uploads_tmp/*
+
+# Generated desktop build output
+Factory_Tantra_V4_Desktop/Factory_Tantra_V4.0_Desktop_Source/dist/

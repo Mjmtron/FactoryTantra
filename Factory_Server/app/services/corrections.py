@@ -11,6 +11,7 @@ from app.services.audit import audit
 from app.services.events import emit
 from app.services.notify import notify_users
 from app.services.workflow import dependency_state
+from app.core.permissions import NON_FLOOR_ROLES
 
 # class -> (description, external). External causes never reduce XP and are not blamed on the employee.
 ERROR_CLASSES = {
@@ -23,6 +24,7 @@ ERROR_CLASSES = {
     "material_defect": ("Defective material (external)", True),
     "drawing_error": ("Drawing / engineering error (external)", True),
     "other": ("Other", False),
+    "undo": ("Undone by the employee within 60 seconds", False),   # v4.3 self-service undo (services/undo.py)
 }
 
 
@@ -89,7 +91,14 @@ def decide(db: Session, actor: User, correction_id: int, approve: bool, note: st
         notify_users(db, [corr.requested_by], "correction_decided", "Correction not applied", note.strip(),
                      {"correction_id": corr.id})
         return corr
+    return apply_correction(db, actor, corr, note)
 
+
+def apply_correction(db: Session, actor: User, corr: ProductionCorrection, note: str = "", undo: bool = False,
+                     notify: bool = True) -> ProductionCorrection:
+    """Writes the reversal log, XP difference and status recompute for ONE pending correction row. Permission checks are the
+    caller's job (decide() needs production.correct; services/undo.py has its own strict 60-second / own-entry / latest-entry gates)."""
+    from app.services import production as prod
     log = db.get(ProductionLog, corr.production_log_id)
     step = prod.get_step_locked(db, corr.component_process_id)
     d_c = corr.corrected_completed - corr.original_completed
@@ -104,7 +113,11 @@ def decide(db: Session, actor: User, correction_id: int, approve: bool, note: st
     if dep["limit"] is not None and d_c > 0 and new_completed > dep["limit"] and not step.dependency_override_by:
         raise HTTPException(409, f"Only {dep['limit']} piece(s) have arrived from the previous step")
 
+    d_w = -log.rework_delta if undo else 0
+    if undo and step.rework_qty + d_w < 0:
+        raise HTTPException(409, "Rework count changed since this entry; ask an admin to correct it")
     step.completed_qty, step.rejected_qty = new_completed, new_rejected
+    step.rework_qty += d_w
     if log.rejection_mode == "subtract":
         step.written_off_qty = max(step.written_off_qty + d_r, 0)
     old_status = step.status
@@ -115,7 +128,7 @@ def decide(db: Session, actor: User, correction_id: int, approve: bool, note: st
     elif old_status == "completed":
         step.completed_at = None
     rev = ProductionLog(component_process_id=step.id, user_id=actor.id, machine_id=log.machine_id,
-                        completed_delta=d_c, rejected_delta=d_r, rework_delta=0, rejection_mode="",
+                        completed_delta=d_c, rejected_delta=d_r, rework_delta=d_w, rejection_mode="",
                         status_after=step.status, xp_awarded=0,
                         note=f"CORRECTION #{corr.id} of entry #{log.id}: {corr.reason}")
     db.add(rev)
@@ -150,7 +163,7 @@ def decide(db: Session, actor: User, correction_id: int, approve: bool, note: st
     delta = new_xp - old_xp
     if external and delta < 0:
         delta = 0                        # machine / material / drawing problems never cost the employee XP
-    if delta and log.user_id and db.get(User, log.user_id).role.name != "owner":
+    if delta and log.user_id and not db.get(User, log.user_id).is_non_floor:
         bucket = "earned"
         cur = xp_ledger.balances(db, log.user_id)["earned"]
         delta = max(delta, -cur)         # never below zero
@@ -172,6 +185,14 @@ def decide(db: Session, actor: User, correction_id: int, approve: bool, note: st
     emit(db, "production.updated", {"step_id": step.id, "component_id": step.component_id,
                                     "completed": step.completed_qty, "pending": step.pending_qty,
                                     "status": step.status}, permission="orders.read")
-    notify_users(db, [corr.original_user_id], "correction_decided", "Production entry corrected",
-                 f"{corr.reason}" + (f" (XP {delta:+d})" if delta else ""), {"correction_id": corr.id})
+    if notify:
+        notify_users(db, [corr.original_user_id], "correction_decided", "Production entry corrected",
+                     f"{corr.reason}" + (f" (XP {delta:+d})" if delta else ""), {"correction_id": corr.id})
     return corr
+
+
+def undone_log_ids():
+    """Sub-select of production-log ids that were reversed by an approved UNDO: analytics that count raw positive entries
+    exclude them (the reversal log carries a 'CORRECTION #' note, which those queries already ignore)."""
+    return select(ProductionCorrection.production_log_id).where(ProductionCorrection.error_class == "undo",
+                                                                ProductionCorrection.status == "approved")

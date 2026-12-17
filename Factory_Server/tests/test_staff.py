@@ -258,7 +258,7 @@ def test_export_roundtrip_edit_and_apply(client, H):
     x = client.get(f"/import/export?order_id={F['order']['id']}", headers=H["admin"])
     ws = load_workbook(io.BytesIO(x.content)).active
     rows = list(ws.iter_rows(values_only=True))
-    assert list(rows[0]) == HDR + ["bending"] and len(rows) == 4   # v3.1 appends the bending column and rows[1][1] == "1001"
+    assert list(rows[0]) == HDR + ["bending", "pdf_name"] and len(rows) == 4   # v3.1 appends bending, V4.2 pdf_name and rows[1][1] == "1001"
     new_due = str(date.today() + timedelta(days=45))
     edited = [rows[0]] + [list(r) for r in rows[1:]]
     edited[1][5] = 25                                   # quantity of component 1

@@ -25,9 +25,10 @@ class OrderIn(BaseModel):
     company_id: int
     received_date: date | None = None
     expected_delivery: date | None = None
-    priority: int = Field(default=2, ge=1, le=4)
+    priority: int = Field(default=4, ge=1, le=4)
     category: str = ""
     description: str = ""
+    drawing_folder: str = Field(default="", max_length=1000)   # V4.2: optional - the folder holding this order's PDFs (can also be set later)
 
 
 class OrderPatch(BaseModel):
@@ -41,7 +42,7 @@ class OrderPatch(BaseModel):
 class SuborderIn(BaseModel):
     suborder_number: str = Field(min_length=1, max_length=60)
     delivery_date: date | None = None
-    priority: int = Field(default=2, ge=1, le=4)
+    priority: int = Field(default=4, ge=1, le=4)
     description: str = ""
 
 
@@ -54,13 +55,14 @@ class SuborderPatch(BaseModel):
 class ComponentIn(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     drawing_number: str = ""
+    pdf_name: str = Field(default="", max_length=300)
     material_id: int | None = None
     thickness_mm: Decimal | None = Field(default=None, gt=0)
     length_mm: Decimal | None = Field(default=None, gt=0)
     width_mm: Decimal | None = Field(default=None, gt=0)
     required_qty: int = Field(gt=0)
     delivery_date: date | None = None
-    priority: int = Field(default=2, ge=1, le=4)
+    priority: int = Field(default=4, ge=1, le=4)
     process_ids: list[int] | None = None  # None = default workflow; list = custom workflow for this component
     template_id: int | None = None        # copy the steps of a manufacturing process template (wins over process_ids)
     bending_required: bool | None = None  # v3.1: None = whatever the default workflow / template gives; True/False = decide for THIS part
@@ -69,6 +71,7 @@ class ComponentIn(BaseModel):
 class ComponentPatch(BaseModel):
     name: str | None = None
     drawing_number: str | None = None
+    pdf_name: str | None = Field(default=None, max_length=300)
     material_id: int | None = None
     thickness_mm: Decimal | None = Field(default=None, gt=0)
     length_mm: Decimal | None = Field(default=None, gt=0)

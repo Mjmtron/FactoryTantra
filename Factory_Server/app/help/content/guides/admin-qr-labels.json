@@ -1,0 +1,33 @@
+{
+  "id": "admin-qr-labels",
+  "title": "QR labels",
+  "description": "Printing labels that workers scan.",
+  "roles": [
+    "admin",
+    "owner"
+  ],
+  "module": "labels",
+  "version": "4.0.0",
+  "tags": [
+    "qr",
+    "label",
+    "scan",
+    "print"
+  ],
+  "errors": [],
+  "related": [
+    "admin-orders"
+  ],
+  "tutorial": null,
+  "verification": "tested",
+  "steps": [
+    {
+      "title": "Generate",
+      "body": "Open **QR Labels**, choose an order and press **Generate label PDF**. Print it and attach labels to the parts."
+    },
+    {
+      "title": "Use",
+      "body": "Workers scan a label in the phone app to open that part's task and drawing."
+    }
+  ]
+}

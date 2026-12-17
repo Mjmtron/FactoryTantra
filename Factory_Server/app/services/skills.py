@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.models import (AssignmentOverride, Employee, Process, ProcessSkillRequirement, SkillAssessment,
                         SkillProfile, TaskContribution, TrainingRecord, User)
 from app.services.audit import audit
+from app.core.permissions import NON_FLOOR_ROLES
 
 AUTO_CAP = 70.0            # highest rating production alone can reach
 BASE_ALPHA = 0.03          # EMA step; + 0.01 x complexity
@@ -57,7 +58,7 @@ def record_production(db: Session, user_id: int, process_id: int, complexity: in
     if good + rejected <= 0:
         return
     u = db.get(User, user_id)
-    if u is None or u.role.name == "owner":
+    if u is None or u.is_non_floor:
         return
     first_pass_good = max(good - max(rework, 0), 0)
     q = first_pass_good / (good + rejected)
@@ -83,7 +84,7 @@ def assess(db: Session, assessor: User, user_id: int, process_id: int, score: in
     if user_id == assessor.id:
         raise HTTPException(403, "You cannot assess your own skills")
     target = db.get(User, user_id)
-    if target is None or not target.is_active or target.role.name == "owner":
+    if target is None or not target.is_active or target.is_non_floor:
         raise HTTPException(404, "Employee not found")
     if db.get(Process, process_id) is None:
         raise HTTPException(404, "Process not found")
@@ -103,7 +104,7 @@ def assess(db: Session, assessor: User, user_id: int, process_id: int, score: in
 def add_training(db: Session, actor: User, user_id: int, title: str, process_id: int | None, trainer_id: int | None,
                  completed: bool, note: str = "") -> TrainingRecord:
     target = db.get(User, user_id)
-    if target is None or not target.is_active or target.role.name == "owner":
+    if target is None or not target.is_active or target.is_non_floor:
         raise HTTPException(404, "Employee not found")
     if process_id is not None and db.get(Process, process_id) is None:
         raise HTTPException(404, "Process not found")
@@ -202,7 +203,7 @@ def set_contributions(db: Session, actor: User, step, items: list[dict]) -> list
         raise HTTPException(422, "Each share must be 1..100 and the shares must add up to 100")
     for uid in ids:
         u = db.get(User, uid)
-        if u is None or not u.is_active or u.role.name == "owner":
+        if u is None or not u.is_active or u.is_non_floor:
             raise HTTPException(422, f"User {uid} cannot be a contributor")
     old = db.scalars(select(TaskContribution).where(TaskContribution.component_process_id == step.id,
                                                     TaskContribution.status == "active")).all()
@@ -262,7 +263,7 @@ def recommendations(db: Session) -> list[dict]:
     q = (select(SkillProfile, User).join(User, User.id == SkillProfile.user_id)
          .where(User.is_active.is_(True)).order_by(SkillProfile.user_id, SkillProfile.process_id))
     for p, u in db.execute(q):
-        if u.role.name == "owner":
+        if u.is_non_floor:
             continue
         row = skill_row(db, p)
         base = {"user_id": u.id, "user": u.full_name, "process_id": p.process_id, "process": row["process"],

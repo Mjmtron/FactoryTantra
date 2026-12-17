@@ -1,0 +1,53 @@
+{
+  "id": "admin-excel-import",
+  "title": "Importing orders from Excel",
+  "description": "Preparing a spreadsheet, previewing it and committing safely.",
+  "roles": [
+    "admin",
+    "owner"
+  ],
+  "module": "excel",
+  "version": "4.0.0",
+  "tags": [
+    "excel",
+    "import",
+    "bending",
+    "xlsx",
+    "duplicate"
+  ],
+  "errors": [
+    "Import file larger than 10 MB",
+    "mapping/options must be JSON"
+  ],
+  "related": [
+    "admin-orders"
+  ],
+  "tutorial": "first-excel-import",
+  "verification": "tested",
+  "steps": [
+    {
+      "title": "Prepare",
+      "body": "Use **Download template** or your customer's sheet. One row per part. Accepted files: .xlsx, .xls, .csv up to 10 MB. Columns such as drawing number, part number, name, material, thickness, size, quantity are recognised automatically."
+    },
+    {
+      "title": "Choose the file",
+      "body": "Open **Excel Import** and choose the file. The system reads the header row and proposes a column mapping. Unrecognised required columns are listed so you can fix the sheet."
+    },
+    {
+      "title": "Company, order number, bending column",
+      "body": "Pick the company and check the order number. If the sheet has a column that says whether a part needs bending, it is detected; when several columns could be the one, pick the right one from the list."
+    },
+    {
+      "title": "Preview: nothing is saved yet",
+      "body": "Press **Preview changes**. Every row is classified (new, update, unchanged, duplicate, error) and shows how bending was read. If any row has an error the whole import is blocked: an import is all-or-nothing. Fix the sheet and preview again. Rows that need a decision show a drop-down."
+    },
+    {
+      "title": "Commit or reject",
+      "body": "Choose a decision for each flagged row, then **Commit import**. The whole import is applied in one step: all or nothing. **Reject** discards the preview and changes nothing. Re-importing the same sheet does not create duplicate orders: it shows as *unchanged*."
+    },
+    {
+      "title": "History",
+      "body": "The list at the bottom of the page shows every import with its status."
+    }
+  ]
+}

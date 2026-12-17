@@ -60,6 +60,7 @@ class InventoryItem(Base, TimestampMixin):
         CheckConstraint("weight_kg >= 0", name="ck_inv_weight_nonneg"),
         CheckConstraint("reserved_quantity >= 0", name="ck_inv_reserved_nonneg"),
         CheckConstraint("reserved_quantity <= quantity", name="ck_inv_reserved_le_qty"),
+        CheckConstraint("unit_price IS NULL OR unit_price >= 0", name="ck_inv_price_nonneg"),
         UniqueConstraint("category_id", "name", "material_id", "thickness_mm", "length_mm", "width_mm",
                          "storage_location", name="uq_inventory_identity", postgresql_nulls_not_distinct=True),
     )
@@ -78,6 +79,9 @@ class InventoryItem(Base, TimestampMixin):
     min_stock: Mapped[Decimal] = mapped_column(Numeric(14, 3), default=0)
     is_archived: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))  # v2.2 removed from stock lists
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    unit_price: Mapped[Decimal | None] = mapped_column(Numeric(14, 4))        # V4.2 stock valuation: price per stock unit (finance only, never in item_out)
+    unit_price_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    unit_price_updated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     category: Mapped[InventoryCategory] = relationship(lazy="joined")
     material: Mapped[Material] = relationship(lazy="joined")
 

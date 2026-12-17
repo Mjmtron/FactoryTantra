@@ -15,7 +15,7 @@ export default defineConfig({
       ["/auth", "/dev", "/orders", "/users", "/drawings", "/help", "/excel", "/inventory", "/tasks", "/owner", "/storage", "/status", "/health",
        "/audit", "/departments", "/machines", "/notifications", "/reports", "/sheet-inventory", "/companies", "/components", "/dashboard",
        "/processes", "/labels", "/employees", "/materials", "/sheet-sizes", "/job-titles", "/roles", "/permissions", "/settings", "/xp",
-       "/performance", "/leaderboard", "/leaderboards", "/me", "/achievements", "/workspaces", "/workspace", "/attachments", "/system", "/anomalies"]
+       "/performance", "/leaderboard", "/leaderboards", "/me", "/achievements", "/workspaces", "/workspace", "/attachments", "/system", "/anomalies", "/rework", "/corrections", "/team", "/order-claims"]
         .map((p) => [p, { target: "http://127.0.0.1:8000", changeOrigin: false }]),
     ),
   },

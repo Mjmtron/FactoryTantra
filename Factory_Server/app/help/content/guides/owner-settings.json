@@ -1,0 +1,29 @@
+{
+  "id": "owner-settings",
+  "title": "Settings and password",
+  "description": "Theme, password and automatic assignment.",
+  "roles": [
+    "all"
+  ],
+  "module": "settings",
+  "version": "4.0.0",
+  "tags": [
+    "password",
+    "theme",
+    "dark mode"
+  ],
+  "errors": [],
+  "related": [],
+  "tutorial": null,
+  "verification": "tested",
+  "steps": [
+    {
+      "title": "Change your password",
+      "body": "Open **Settings**, enter the current and a new password (at least 8 characters). Developer accounts need 12 or more with letters and digits."
+    },
+    {
+      "title": "Light or dark theme",
+      "body": "Use the sun/moon button at the top right or **Settings**."
+    }
+  ]
+}

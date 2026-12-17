@@ -2,7 +2,7 @@
 These are editable configuration rows, not hard-coded behaviour. Sample/demo data lives in /seed instead."""
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from app.core.permissions import ALL_PERMISSIONS, DEFAULT_ROLES
+from app.core.permissions import ALL_PERMISSIONS, DEFAULT_ROLES, DEV_PERMISSIONS, OWNER_ONLY_PERMISSIONS
 from decimal import Decimal
 from app.models import (Achievement, AppSetting, InventoryCategory, Material, MaterialThickness, Permission, Process, Role,
                         SheetSize)
@@ -57,8 +57,9 @@ def seed_defaults(db: Session) -> None:
     db.flush()
     # The owner role ALWAYS holds every permission, including ones added in later versions.
     owner = db.scalar(select(Role).where(Role.name == "owner"))
-    if owner is not None and len(owner.permissions) != len(perms):
-        owner.permissions = [perms[c] for c in sorted(perms)]
+    business = {c for c in perms if c not in DEV_PERMISSIONS}   # V4.0: technical dev.* grants are never automatic for the owner
+    if owner is not None and {p.code for p in owner.permissions} != business:
+        owner.permissions = [perms[c] for c in sorted(business)]
     # One-time upgrade: permissions introduced after the first release are granted to the default admin role
     # (later changes the owner makes to the admin role are never overwritten).
     if not db.get(AppSetting, "grants_v3"):
@@ -112,6 +113,15 @@ def seed_defaults(db: Session) -> None:
             have = {p.code for p in r.permissions}
             r.permissions = list(r.permissions) + [perms[c] for c in ("inspection.record", "labels.print") if c not in have]
         db.add(AppSetting(key="grants_v10", value="done"))
+    # v4.3: the developer role receives the operational permissions once. Only a role that still holds nothing but dev.* grants
+    # (i.e. one the owner never customised) is upgraded; later changes by the owner are never overwritten.
+    if not db.get(AppSetting, "grants_v43_developer"):
+        r = db.scalar(select(Role).where(Role.name == "developer"))
+        if r is not None and all(p.code.startswith("dev.") for p in r.permissions):
+            have = {p.code for p in r.permissions}
+            r.permissions = list(r.permissions) + [perms[c] for c in sorted(set(perms) - set(DEV_PERMISSIONS) - OWNER_ONLY_PERMISSIONS)
+                                                   if c not in have]
+        db.add(AppSetting(key="grants_v43_developer", value="done"))
     if not db.scalar(select(Process).limit(1)):
         for i, (n, mach, cons, cx, fin) in enumerate(DEFAULT_PROCESSES, start=1):
             db.add(Process(name=n, default_sequence=i * 10, requires_machine=mach, consumes_material=cons,

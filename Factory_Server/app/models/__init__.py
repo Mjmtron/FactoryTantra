@@ -11,3 +11,4 @@ from app.models.drawings import *  # noqa
 from app.models.storage import *  # noqa
 from app.models.finance import *  # noqa
 from app.models.orderflow import *  # noqa
+from app.models.claims import *  # noqa

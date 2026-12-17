@@ -15,10 +15,11 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from app.models import Company, Component, Material, Order, Suborder, User
 from app.services import workflow as wf
+from app.services.order_drawings import clean_pdf_name
 from app.services.bending import detect_bending_column, normalize_bending, workflow_label
 
 COLUMNS = ["order_number", "company", "suborder_number", "component_name", "quantity", "drawing_number", "material",
-           "thickness_mm", "length_mm", "width_mm", "delivery_date", "priority", "order_expected_delivery", "order_priority", "bending"]
+           "thickness_mm", "length_mm", "width_mm", "delivery_date", "priority", "order_expected_delivery", "order_priority", "bending", "pdf_name"]
 REQUIRED = ["order_number", "company", "suborder_number", "component_name", "quantity"]
 
 
@@ -27,7 +28,7 @@ def template_xlsx() -> bytes:
     ws = wb.active
     ws.title = "Components"
     ws.append(COLUMNS)
-    ws.append(["1003", "Company X", "1003-A", "Bracket 1", 10, "DWG-001", "SS304", 3, 1000, 500, "2026-12-15", 2, "2026-12-20", 2, "Yes"])
+    ws.append(["1003", "Company X", "1003-A", "Bracket 1", 10, "DWG-001", "SS304", 3, 1000, 500, "2026-12-15", 2, "2026-12-20", 2, "Yes", "DWG-001.pdf"])
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
@@ -109,6 +110,8 @@ def run_import(db: Session, user: User, filename: str, data: bytes, dry_run: boo
             if not mat:
                 errs.append(f"unknown material '{r['material']}' (create it first)")
         comp_name = str(r.get("company") or "").lower()
+        if comp_name in companies and not companies[comp_name].is_active:
+            errs.append(f"company '{r['company']}' is archived (restore it first)")
         if comp_name and comp_name not in companies and not create_missing_companies:
             errs.append(f"unknown company '{r['company']}' (create it first or enable create_missing_companies)")
         try:
@@ -116,7 +119,7 @@ def run_import(db: Session, user: User, filename: str, data: bytes, dry_run: boo
         except ValueError:
             errs.append("dates must be YYYY-MM-DD")
             ddate = odate = None
-        prio = o_prio = 2
+        prio = o_prio = 4        # v4.3: lowest priority unless the sheet says otherwise
         for key in ("priority", "order_priority"):
             if r.get(key) not in (None, ""):
                 try:
@@ -137,7 +140,7 @@ def run_import(db: Session, user: User, filename: str, data: bytes, dry_run: boo
             errors += [{"row": n, "error": e} for e in errs]
             continue
         parsed.append(dict(order=on, company=str(r["company"]), sub=so, name=str(r["component_name"]), qty=qty,
-                           drawing=str(r.get("drawing_number") or ""), material=mat, th=th, ln=ln, wd=wd,
+                           drawing=str(r.get("drawing_number") or ""), pdf=clean_pdf_name(r.get("pdf_name") or r.get("pdf")), material=mat, th=th, ln=ln, wd=wd,
                            ddate=ddate, prio=prio, odate=odate, oprio=o_prio, bend=bend, rown=n))
     # conflicts with data already in the database
     for on in {p["order"] for p in parsed}:
@@ -176,7 +179,7 @@ def run_import(db: Session, user: User, filename: str, data: bytes, dry_run: boo
             db.add(s)
             db.flush()
             subs[p["sub"]] = s
-        c = Component(suborder_id=subs[p["sub"]].id, name=p["name"], drawing_number=p["drawing"],
+        c = Component(suborder_id=subs[p["sub"]].id, name=p["name"], drawing_number=p["drawing"], pdf_name=p["pdf"],
                       material_id=p["material"].id if p["material"] else None, thickness_mm=p["th"],
                       length_mm=p["ln"], width_mm=p["wd"], required_qty=p["qty"],
                       delivery_date=p["ddate"] or orders[p["order"]].expected_delivery, priority=p["prio"])
@@ -210,7 +213,7 @@ def export_orders_xlsx(db: Session, order_id: int | None = None) -> bytes:
                    c.material.name if c.material else None, float(c.thickness_mm) if c.thickness_mm is not None else None,
                    float(c.length_mm) if c.length_mm is not None else None, float(c.width_mm) if c.width_mm is not None else None,
                    str(c.delivery_date) if c.delivery_date else None, c.priority,
-                   str(o.expected_delivery) if o.expected_delivery else None, o.priority, "Yes" if c.bending_required else "No"])
+                   str(o.expected_delivery) if o.expected_delivery else None, o.priority, "Yes" if c.bending_required else "No", c.pdf_name or None])
     for col in ws.columns:
         ws.column_dimensions[col[0].column_letter].width = min(max(len(str(x.value or "")) for x in col) + 2, 40)
     buf = io.BytesIO()
@@ -315,6 +318,8 @@ def run_update(db: Session, user: User, filename: str, data: bytes, dry_run: boo
             ch["name"] = str(r["component_name"]).strip()
         if not _blank(r.get("drawing_number")):
             ch["drawing_number"] = str(r["drawing_number"]).strip()
+        if not _blank(r.get("pdf_name") or r.get("pdf")):
+            ch["pdf_name"] = clean_pdf_name(r.get("pdf_name") or r.get("pdf"))
         if not _blank(r.get("material")):
             m = materials.get(str(r["material"]).strip().lower())
             if m:
@@ -412,7 +417,7 @@ def run_update(db: Session, user: User, filename: str, data: bytes, dry_run: boo
             db.add(sub)
             db.flush()
         ch = op["changes"]
-        c = Component(suborder_id=sub.id, name=ch["name"], drawing_number=ch.get("drawing_number", ""),
+        c = Component(suborder_id=sub.id, name=ch["name"], drawing_number=ch.get("drawing_number", ""), pdf_name=ch.get("pdf_name", ""),
                       material_id=ch.get("material_id"), thickness_mm=ch.get("thickness_mm"), length_mm=ch.get("length_mm"),
                       width_mm=ch.get("width_mm"), required_qty=ch["required_qty"], priority=ch.get("priority", 2),
                       delivery_date=ch.get("delivery_date") or sub.delivery_date or op["order"].expected_delivery)

@@ -71,3 +71,16 @@ class Inspection(Base):
     rework_instructions: Mapped[str] = mapped_column(Text, default="", server_default="")
     quantity_checked: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class XpDeferred(Base):
+    """v4.1: XP earned but above the employee's daily cap. It is NOT lost: it is paid out on later days (oldest first) as cap frees up."""
+    __tablename__ = "xp_deferred"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"))
+    process_id: Mapped[int] = mapped_column(ForeignKey("processes.id"))
+    amount: Mapped[int] = mapped_column(Integer)                 # total earned above the cap
+    released_amount: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

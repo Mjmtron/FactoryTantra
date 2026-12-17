@@ -33,6 +33,7 @@ class Department(Base, TimestampMixin):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(100), unique=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    description: Mapped[str] = mapped_column(String(500), default="", server_default="")     # v4.1
 
 
 class User(Base, TimestampMixin):
@@ -44,10 +45,19 @@ class User(Base, TimestampMixin):
     role_id: Mapped[int] = mapped_column(ForeignKey("roles.id"))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     must_change_password: Mapped[bool] = mapped_column(Boolean, default=False)
+    deactivated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))   # V4.0
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))      # V4.0: set => listed under Archived Employees
     failed_logins: Mapped[int] = mapped_column(Integer, default=0)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     role: Mapped[Role] = relationship(lazy="joined")
     employee: Mapped["Employee"] = relationship(back_populates="user", uselist=False, lazy="joined")
+
+    @property
+    def is_non_floor(self) -> bool:
+        """True for accounts that do not take part in production (no tasks / XP / streaks): owner and developer roles, unless the
+        owner switched `works_on_floor` on for that person. Admin and employee accounts always take part."""
+        from app.core.permissions import NON_FLOOR_ROLES
+        return self.role.name in NON_FLOOR_ROLES and not (self.employee is not None and self.employee.works_on_floor)
 
 
 class Employee(Base, TimestampMixin):
@@ -64,6 +74,9 @@ class Employee(Base, TimestampMixin):
     streak_days: Mapped[int] = mapped_column(Integer, default=0)
     last_active_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # v2.1 - availability + assignment preferences
+    # v4.3: an Owner/Developer account normally stays out of production. The owner can switch this on so that person (who also has a
+    # department / job title) can be assigned work, earn XP and appear in the team - one account, no duplicate profile.
+    works_on_floor: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     availability: Mapped[str] = mapped_column(String(20), default="available", server_default="available")
     auto_assign_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     max_active_tasks: Mapped[int] = mapped_column(Integer, default=5, server_default="5")
@@ -144,3 +157,12 @@ class EmployeeJobTitle(Base):
     __tablename__ = "employee_job_titles"
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     job_title_id: Mapped[int] = mapped_column(ForeignKey("job_titles.id", ondelete="CASCADE"), primary_key=True)
+
+
+def non_floor_sql():
+    """SQL twin of User.is_non_floor (needs `users` and `roles` in the query's FROM)."""
+    from sqlalchemy import and_, exists
+    from sqlalchemy.orm import aliased
+    from app.core.permissions import NON_FLOOR_ROLES
+    e = aliased(Employee)
+    return and_(Role.name.in_(NON_FLOOR_ROLES), ~exists().where(e.user_id == User.id, e.works_on_floor.is_(True)))

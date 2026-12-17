@@ -171,12 +171,13 @@ def test_offline_sync_replay_is_idempotent_and_reports_conflicts(client, H, F, W
     r2 = client.post("/sync/batch", headers=ah, json={"ops": ops}).json()["results"]
     assert r2[0]["result"] == "duplicate"
     assert step(client, H, F, 0, "Designing")["completed_qty"] == 4
-    # conflict handling: admin reassigned the task while the phone was offline
+    # v4.1: the admin reassigned the task while the phone was offline. Work that was really done must NOT be thrown away: Alice is
+    # still an eligible member of the department, so her late update is applied (and she stays on record as a participant).
     assign(client, H, sid, W["bob"][0])
     r3 = client.post("/sync/batch", headers=ah, json={"ops": [
         {"client_op_id": "ph1-0004", "type": "progress", "task_id": sid, "data": {"completed": 1}}]}).json()["results"]
-    assert r3[0]["result"] == "rejected" and "not assigned" in r3[0]["reason"]
-    assert step(client, H, F, 0, "Designing")["completed_qty"] == 4
+    assert r3[0]["result"] == "applied"
+    assert step(client, H, F, 0, "Designing")["completed_qty"] == 5
 
 
 def test_negative_correction_needs_admin_and_note(client, H, F, W):

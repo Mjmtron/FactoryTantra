@@ -11,6 +11,7 @@ from app.core.security import (decode_token, hash_password, make_access_token, m
 from app.models import User, UserSession
 from app.schemas.auth import ChangePasswordIn, LoginIn, RefreshIn, SelfUpdate, TokenOut
 from app.services.audit import audit
+from app.core.permissions import NON_FLOOR_ROLES
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 limiter = Limiter(key_func=get_remote_address, default_limits=[get_settings().rate_limit_default])
@@ -20,12 +21,13 @@ MAX_FAILS, LOCK_MINUTES = 5, 15
 def user_out(u: User) -> dict:
     e = u.employee
     return {"id": u.id, "username": u.username, "full_name": u.full_name, "role": u.role.name,
-            "is_active": u.is_active, "department_id": e.department_id if e else None,
+            "is_active": u.is_active, "archived": u.archived_at is not None, "deactivated_at": u.deactivated_at,
+            "archived_at": u.archived_at, "department_id": e.department_id if e else None,
             "department": e.department.name if e and e.department else None,
             "job_title_id": e.job_title_id if e else None,
             "job_title": e.job_title.name if e and e.job_title else None,
-            "workstation": e.workstation if e else "", "availability": e.availability if e else "available", "xp": (e.xp if e else 0) if u.role.name != "owner" else 0, "level": (e.level if e else 1) if u.role.name != "owner" else 1,
-            "xp_enabled": u.role.name != "owner",
+            "workstation": e.workstation if e else "", "availability": e.availability if e else "available", "xp": (e.xp if e else 0) if not u.is_non_floor else 0, "level": (e.level if e else 1) if not u.is_non_floor else 1,
+            "xp_enabled": not u.is_non_floor, "works_on_floor": bool(e.works_on_floor) if e else False, "participates_in_production": not u.is_non_floor,
             "permissions": sorted(perms_of(u))}
 
 
@@ -100,6 +102,8 @@ def me(user: User = Depends(current_user)):
 def change_password(body: ChangePasswordIn, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")):
     if not verify_password(body.old_password, user.password_hash):
         raise HTTPException(400, "Old password is incorrect")
+    from app.api.users import _check_dev_password
+    _check_dev_password(user.role.name, body.new_password)     # V4.0: developer passwords need 12+ characters with letters and digits
     user.password_hash = hash_password(body.new_password)
     user.must_change_password = False
     audit(db, user, "password.change", "user", user.id)
@@ -139,21 +143,21 @@ def _set_cookie(request: Request, response: Response, token: str):
 @router.post("/web/login")
 @limiter.limit(get_settings().rate_limit_login)
 def web_login(request: Request, response: Response, body: LoginIn, db: Session = Depends(get_db, scope="function")):
-    """Browser sign-in for the desktop Owner/Admin console. The refresh token lives in an HttpOnly, SameSite=Strict cookie
-    (Secure over https); the page only ever holds a short-lived access token in memory. Staff without the owner-dashboard
-    permission cannot use the browser console."""
+    """Browser sign-in for the desktop application (all roles; what each sees is decided by its permissions). The refresh token lives in an HttpOnly, SameSite=Strict cookie
+    (Secure over https); the page only ever holds a short-lived access token in memory. Being on the private network
+    (Tailscale) grants nothing: every request still needs this sign-in and a role permission."""
     s = get_settings()
     if s.web_require_https and request.url.scheme != "https" and request.client and request.client.host not in ("127.0.0.1", "::1"):
         raise HTTPException(403, "The browser console requires https on this server")
     tok = login(request, body, db)
     data = decode_token(tok.refresh_token, "refresh")
     user = db.get(User, int(data["sub"]))
-    if "dashboard.owner" not in perms_of(user):
+    if not perms_of(user):      # V4.0: the desktop app serves every role (owner, admin, employee, developer); a role with no grants cannot sign in
         sess = db.get(UserSession, data["sid"])
         sess.revoked_at = datetime.now(timezone.utc)
-        audit(db, user, "web_login_denied", "user", user.id, {"reason": "role has no dashboard.owner"})
+        audit(db, user, "web_login_denied", "user", user.id, {"reason": "role has no permissions"})
         db.commit()
-        raise HTTPException(403, "The browser console is for the owner and administrators")
+        raise HTTPException(403, "This account has no permissions, so it cannot use the browser application")
     sess = db.get(UserSession, data["sid"])
     sess.device_name = ("web:" + (body.device_name or "browser"))[:150]
     _set_cookie(request, response, tok.refresh_token)

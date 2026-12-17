@@ -14,6 +14,8 @@ from app.models import (Achievement, Component, ComponentProcess, Department, Em
 from app.services import skills as sk
 from app.services.audit import audit
 from app.services.xp_ledger import post_external
+from app.core.permissions import NON_FLOOR_ROLES
+from app.models.auth import non_floor_sql
 
 MAX_WINDOW_MIN = 240            # a single update never counts more than 4 working hours of elapsed time
 MIN_PRODUCTIVITY_MINUTES = 1.0
@@ -97,9 +99,20 @@ def consistency(db: Session, user_id: int, days: int = 30) -> float | None:
 
 
 # ----------------------------------------------------------------------------- history with corrections applied
-def effective_rows(db: Session, since: datetime, until: datetime | None = None, user_id: int | None = None) -> list[dict]:
+# v4.3: the ONE definition of "work that is still live". Operational analytics (bottlenecks, backlog, capacity) use it;
+# removed (soft-deleted) orders are never operational, cancelled/completed orders are reported separately.
+OPERATIONAL_ORDER_STATUSES = ("open", "in_progress")
+
+
+def effective_rows(db: Session, since: datetime, until: datetime | None = None, user_id: int | None = None,
+                   exclude_removed_orders: bool = False) -> list[dict]:
+    """Production rows (log lines + approved corrections). `exclude_removed_orders=True` is for operational analytics
+    (capacity/throughput); people's XP and history keep the default so nobody loses credit for work on an archived order."""
     q = (select(ProductionLog, ComponentProcess.process_id).join(ComponentProcess, ComponentProcess.id == ProductionLog.component_process_id)
          .where(ProductionLog.created_at >= since, ProductionLog.note.not_like("CORRECTION #%")))
+    if exclude_removed_orders:
+        q = q.join(Component, Component.id == ComponentProcess.component_id).join(Suborder, Suborder.id == Component.suborder_id) \
+             .join(Order, Order.id == Suborder.order_id).where(Order.status != "removed")
     if until:
         q = q.where(ProductionLog.created_at < until)
     if user_id:
@@ -110,6 +123,9 @@ def effective_rows(db: Session, since: datetime, until: datetime | None = None, 
     cq = (select(ProductionCorrection, ComponentProcess.process_id)
           .join(ComponentProcess, ComponentProcess.id == ProductionCorrection.component_process_id)
           .where(ProductionCorrection.status == "approved", ProductionCorrection.decided_at >= since))
+    if exclude_removed_orders:
+        cq = cq.join(Component, Component.id == ComponentProcess.component_id).join(Suborder, Suborder.id == Component.suborder_id) \
+              .join(Order, Order.id == Suborder.order_id).where(Order.status != "removed")
     if until:
         cq = cq.where(ProductionCorrection.decided_at < until)
     if user_id:
@@ -247,7 +263,7 @@ def evaluate_achievements(db: Session, actor: User, days: int = 30) -> list[dict
 
     def give(uid, code, why):
         u = db.get(User, uid)
-        if u and u.is_active and u.role.name != "owner" and _award(db, uid, code, why):
+        if u and u.is_active and not u.is_non_floor and _award(db, uid, code, why):
             given.append({"user_id": uid, "code": code})
     for uid, p in per_user.items():
         q_ = _quality(max(p["good"] - max(p["rework"], 0), 0), p["bad"])
@@ -277,7 +293,7 @@ def award_manual(db: Session, actor: User, uid: int, code: str, reason: str) -> 
     if len((reason or "").strip()) < 5:
         raise HTTPException(422, "A reason of at least 5 characters is required")
     u = db.get(User, uid)
-    if u is None or not u.is_active or u.role.name == "owner":
+    if u is None or not u.is_active or u.is_non_floor:
         raise HTTPException(404, "Employee not found")
     if u.id == actor.id:
         raise HTTPException(403, "You cannot award yourself")
@@ -291,7 +307,7 @@ def leaderboards(db: Session, days: int = 30, top: int = 5) -> dict:
     since = _now() - timedelta(days=days)
     names = {u.id: u.full_name for u in db.scalars(select(User).where(User.is_active.is_(True)))}
     from app.models import Role
-    owners = set(db.scalars(select(User.id).join(Role, Role.id == User.role_id).where(Role.name == "owner")))
+    owners = set(db.scalars(select(User.id).join(Role, Role.id == User.role_id).where(non_floor_sql())))
     per: dict = defaultdict(lambda: [0, 0, 0])
     for r in effective_rows(db, since):
         per[r["user_id"]][0] += r["good"]; per[r["user_id"]][1] += r["rejected"]; per[r["user_id"]][2] += r["rework"]

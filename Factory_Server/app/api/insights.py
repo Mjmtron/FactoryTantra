@@ -13,7 +13,7 @@ from app.core.db import get_db
 from app.models import (Attachment, Component, ComponentProcess, Order, ProductionLog, Suborder, User, UserSession)
 
 router = APIRouter(tags=["insights"])
-SERVER_VERSION = "3.1.1"
+from app.core.version import APP_VERSION as SERVER_VERSION
 BACKUP_EXT = (".zip", ".gz", ".tgz", ".tar", ".sql", ".dump", ".bak")   # placeholders such as .gitkeep are not backups
 
 

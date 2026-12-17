@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/app_info.dart';
 import '../../core/util/connection_state.dart';
 import '../../core/util/json_util.dart';
 import '../../core/v21/v21_api.dart';
@@ -53,7 +54,7 @@ class _SystemHealthScreenState extends State<SystemHealthScreen> {
             SectionCard(title: 'Server', child: Column(children: [
               row('Status', ok ? 'OK' : 'DEGRADED', color: ok ? Palette.green : Palette.orange),
               row('Server version', asStr(server['version'])),
-              row('App version', '2.1.0'),
+              row('App version', appVersion),
               row('API response', '${asDouble(h['api']['response_ms']).toStringAsFixed(1)} ms'),
               row('This phone', connStateLabel(app.connState)),
             ])),

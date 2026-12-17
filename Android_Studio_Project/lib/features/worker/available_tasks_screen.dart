@@ -14,25 +14,27 @@ String workloadText(num minutes) {
   return r == 0 ? '$h h' : '$h h $r min';
 }
 
-/// AVAILABLE TASKS: unassigned tasks this employee is eligible for, most urgent first. Claiming is decided by the server
-/// (two people can never get the same task); a task that was taken a moment ago shows a clear message.
+/// AVAILABLE TASKS: the department's open work this employee is eligible for, most urgent first. Since V4.1 work is SHARED:
+/// a task someone already started stays here ("N working") and tapping JOIN adds you to it; nobody is ever locked out.
 class AvailableTasksScreen extends StatelessWidget {
   const AvailableTasksScreen({super.key});
 
   Future<void> _claim(BuildContext context, Map<String, dynamic> t, Future<void> Function() refresh) async {
     final app = context.read<AppState>();
+    final shared = asBool(t['shared']);
     final ok = await confirmDialog(
       context,
-      'Claim this task?',
-      '${t['stage']} - ${t['component']}\nOrder ${t['order_number']}  |  ${asInt(t['pending_qty'])} pieces  |  about ${workloadText(asDouble(t['estimated_minutes']))}',
-      ok: 'Claim',
+      shared ? 'Join this task?' : 'Take this task?',
+      '${t['stage']} - ${t['component']}\nOrder ${t['order_number']}  |  ${asInt(t['pending_qty'])} pieces  |  about ${workloadText(asDouble(t['estimated_minutes']))}'
+      '${shared ? '\n${asInt(t['participants'])} colleague(s) already working on it. You will share the work and the XP for what each person does.' : '\nOthers in your department can still join and continue it.'}',
+      ok: shared ? 'Join' : 'Take',
     );
     if (!ok || !context.mounted) return;
     final done = await runGuarded(context, () async {
       await app.api.claimTask(asInt(t['task_id']));
-    }, success: 'Task assigned to you');
+    }, success: shared ? 'You joined this task' : 'Task is yours - colleagues can still join');
     if (done) app.tick++;
-    await refresh(); // also refreshes the list when someone else got there first
+    await refresh();
   }
 
   @override
@@ -66,6 +68,11 @@ class AvailableTasksScreen extends StatelessWidget {
                         Expanded(
                           child: Text('${t['stage']} - ${t['component']}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
                         ),
+                        if (asBool(t['shared']))
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: Chip(label: Text('${asInt(t['participants'])} working'), visualDensity: VisualDensity.compact),
+                          ),
                         PriorityChip(asInt(t['priority'], 2)),
                       ]),
                       const SizedBox(height: 4),
@@ -89,7 +96,7 @@ class AvailableTasksScreen extends StatelessWidget {
                         child: FilledButton.icon(
                           onPressed: ready ? () => _claim(context, t, refresh) : null,
                           icon: const Icon(Icons.add_task),
-                          label: const Text('CLAIM TASK'),
+                          label: Text(asBool(t['shared']) ? 'JOIN TASK' : 'TAKE TASK'),
                         ),
                       ),
                     ],

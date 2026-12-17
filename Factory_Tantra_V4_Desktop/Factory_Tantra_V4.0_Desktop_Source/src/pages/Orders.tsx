@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { get, post, blobUrl } from "@/lib/api";
+import { get, post, del, blobUrl } from "@/lib/api";
 import { useAction, useLoad } from "@/lib/hooks";
 import { useAuth } from "@/lib/auth";
 import { Badge, Button, Dialog, DialogContent, Field, Input, Notice, Select, Spinner, Card, CardContent, CardHeader, CardTitle } from "@/components/ui";
@@ -8,6 +8,8 @@ import { DataTable } from "@/components/DataTable";
 import { ErrorNotice, PageHeader, TutorialBanner } from "@/components/Page";
 import { fmtDate, fmtNum } from "@/lib/utils";
 import { ReviewDialog } from "./DrawingReview";
+import { OrderDrawings } from "./OrderDrawings";
+import { FolderPicker } from "@/components/FolderPicker";
 
 const tone = (s: string) => (s === "completed" ? "good" : s === "open" ? "info" : "neutral");
 
@@ -43,22 +45,31 @@ export const ProgressBar = ({ v }: { v: number }) => (
 function NewOrder({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: () => void }) {
   const companies = useLoad(() => get<any[]>("/companies"), []);
   const { busy, error, run } = useAction();
-  const [f, setF] = useState({ company_id: "", order_number: "", expected_delivery: "", priority: "3", description: "" });
+  const [f, setF] = useState({ company_id: "", order_number: "", expected_delivery: "", priority: "4", description: "", drawing_folder: "" });
+  const [pick, setPick] = useState(false);
+  const [late, setLate] = useState("");   // the order was created but its drawing folder could not be attached
+  const { has } = useAuth();
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const r = await run(() => post("/orders", { company_id: Number(f.company_id), order_number: f.order_number.trim(), expected_delivery: f.expected_delivery || null, priority: Number(f.priority), description: f.description }));
-    if (r) onDone();
+    const r = await run(() => post("/orders", { company_id: Number(f.company_id), order_number: f.order_number.trim(), expected_delivery: f.expected_delivery || null, priority: Number(f.priority), description: f.description, drawing_folder: f.drawing_folder }));
+    if (!r) return;
+    if (r.drawing_folder && !r.drawing_folder.attached) setLate(`Order created, but its drawing folder was not attached: ${r.drawing_folder.error}. Open the order and choose the folder again.`);
+    else onDone();
   };
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent title="New order" description="Create an empty order, then add products and parts, or use Excel Import to build it from a spreadsheet.">
         <form onSubmit={submit} className="space-y-3">
           {error && <Notice kind="error">{error}</Notice>}
-          <Field label="Company"><Select required value={f.company_id} onChange={(e) => setF({ ...f, company_id: e.target.value })} className="w-full"><option value="">Choose…</option>{(companies.data || []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
+          <Field label="Company"><Select required value={f.company_id} onChange={(e) => setF({ ...f, company_id: e.target.value })} className="w-full"><option value="">Choose…</option>{(companies.data || []).filter((c) => c.is_active).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
           <Field label="Order number"><Input required value={f.order_number} onChange={(e) => setF({ ...f, order_number: e.target.value })} /></Field>
           <div className="grid grid-cols-2 gap-3"><Field label="Expected delivery"><Input type="date" value={f.expected_delivery} onChange={(e) => setF({ ...f, expected_delivery: e.target.value })} /></Field>
-            <Field label="Priority (1 = urgent)"><Select value={f.priority} onChange={(e) => setF({ ...f, priority: e.target.value })} className="w-full">{[1, 2, 3, 4, 5].map((n) => <option key={n}>{n}</option>)}</Select></Field></div>
+            <Field label="Priority"><Select value={f.priority} onChange={(e) => setF({ ...f, priority: e.target.value })} className="w-full">{[[1, "1 - Urgent"], [2, "2 - High"], [3, "3 - Normal"], [4, "4 - Low (default)"]].map(([n, l]) => <option key={n} value={n}>{l}</option>)}</Select></Field></div>
           <Field label="Description"><Input value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></Field>
+          {has("drawings.manage") && <Field label="Drawing folder (optional - can be chosen later)"><div className="flex items-center gap-2"><Input readOnly value={f.drawing_folder} placeholder="Not chosen" onClick={() => setPick(true)} />
+            <Button type="button" variant="outline" onClick={() => setPick(true)}>Browse</Button>{f.drawing_folder && <Button type="button" variant="ghost" onClick={() => setF({ ...f, drawing_folder: "" })}>Clear</Button>}</div></Field>}
+          {late && <Notice kind="warning">{late} <Button type="button" size="sm" onClick={onDone}>OK</Button></Notice>}
+          <FolderPicker open={pick} onClose={() => setPick(false)} onPick={(p) => { setF({ ...f, drawing_folder: p }); setPick(false); }} />
           <div className="flex justify-end gap-2"><Button type="button" variant="outline" onClick={onClose}>Cancel</Button><Button type="submit" loading={busy}>Create order</Button></div>
         </form>
       </DialogContent>
@@ -83,7 +94,7 @@ export function OrderDetail() {
   const preview = async (cid: number) => { const u = await act.run(() => blobUrl(`/drawings/components/${cid}/file`)); if (u) setPdf(u); };
   return (
     <div className="space-y-4">
-      <PageHeader title={`Order ${o.order_number}`} sub={`${o.company} · due ${fmtDate(o.expected_delivery)}`} help="admin-orders"><Button asChild variant="outline"><Link to="/orders">Back</Link></Button></PageHeader>
+      <PageHeader title={`Order ${o.order_number}`} sub={`${o.company} · due ${fmtDate(o.expected_delivery)}`} help="admin-orders">{has("orders.write") && o.status !== "removed" && <Button variant="outline" onClick={async () => { if (!window.confirm("Move this order to the bin?")) return; try { await del(`/orders/${o.id}`); window.location.assign("/desktop/orders"); } catch (e: any) { window.alert(e.message); } }}>Move to bin</Button>}<Button asChild variant="outline"><Link to="/orders">Back</Link></Button></PageHeader>
       <div className="grid gap-3 sm:grid-cols-4">
         <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">Status</p><Badge tone={tone(o.status) as any}>{o.status}</Badge></CardContent></Card>
         <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">Progress</p><ProgressBar v={o.progress_pct} /></CardContent></Card>
@@ -94,6 +105,7 @@ export function OrderDetail() {
       {act.ok && <Notice kind="success">{act.ok}</Notice>}
       {draw.data?.warnings?.length > 0 && <Notice kind="warning" title={`Drawings: ${draw.data.problems} of ${draw.data.total} parts need attention`}>{draw.data.warnings.slice(0, 4).join(" · ")}{" "}
         {draw.data.parts.some((x: any) => x.state === "unique_match_available") && <Button size="sm" onClick={linkUnique} loading={act.busy}>Link all certain matches</Button>}</Notice>}
+      {has("drawings.manage") && <OrderDrawings orderId={id!} onChanged={draw.reload} />}
       <Card><CardHeader><CardTitle>Parts</CardTitle></CardHeader><CardContent>
         <DataTable csv={`order-${o.order_number}`} rows={o.parts || []} empty="This order has no parts yet."
           cols={[{ key: "name", label: "Part" }, { key: "drawing_number", label: "Drawing no." }, { key: "material", label: "Material" }, { key: "thickness_mm", label: "mm", num: true },

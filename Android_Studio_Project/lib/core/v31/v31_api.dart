@@ -7,8 +7,9 @@ extension V31Api on ApiClient {
   Future<List<Map<String, dynamic>>> orderBoard({String status = 'active', String q = ''}) async =>
       asMapList(await get('/orders/board', query: {'status': status, 'q': q}));
   Future<Map<String, dynamic>> myWorkspaceOrders() async => (await get('/workspace/orders')) as Map<String, dynamic>;
-  Future<Map<String, dynamic>> orderOverview(int orderId, {int? processId}) async =>
-      (await get('/orders/$orderId/overview', query: {'process_id': processId})) as Map<String, dynamic>;
+  /// [q] (v4.3) searches the parts of THIS order on the server: drawing no., part name, item no., description, PDF name.
+  Future<Map<String, dynamic>> orderOverview(int orderId, {int? processId, String q = ''}) async =>
+      (await get('/orders/$orderId/overview', query: {'process_id': processId, if (q.trim().isNotEmpty) 'q': q.trim()})) as Map<String, dynamic>;
   Future<List<Map<String, dynamic>>> orderTimeline(int orderId) async => asMapList(await get('/orders/$orderId/timeline'));
 
   // ---- whole-order / selected-parts update (action: start | complete | hold | resume) ----

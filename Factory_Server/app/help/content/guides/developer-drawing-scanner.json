@@ -1,0 +1,27 @@
+{
+  "id": "developer-drawing-scanner",
+  "title": "Drawing scanner diagnostics",
+  "description": "Checking the background drawing scan.",
+  "roles": [
+    "developer"
+  ],
+  "module": "drawings",
+  "version": "4.0.0",
+  "tags": [
+    "scanner",
+    "drawing",
+    "scan error"
+  ],
+  "errors": [],
+  "related": [
+    "developer-console"
+  ],
+  "tutorial": null,
+  "verification": "tested",
+  "steps": [
+    {
+      "title": "Check",
+      "body": "**Maintenance > Drawing scanner** shows scan interval, the task state, each folder's last scan and error, and file counts by status. A folder error usually means the drive is offline or the service account cannot read it."
+    }
+  ]
+}

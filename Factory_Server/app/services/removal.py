@@ -48,8 +48,9 @@ def _history_blockers(db: Session, order_id: int, comp_ids: list[int], step_ids:
     return out
 
 
-def remove_order(db: Session, order: Order, actor: User, reason: str = "") -> dict:
-    """Remove a COMPLETED, CANCELLED or WRONG order - the order and everything that belongs only to it, in ONE transaction.
+def remove_order(db: Session, order: Order, actor: User, reason: str = "", permanent: bool = False) -> dict:
+    """Default: move to the Bin (restorable). permanent=True erases when history allows.
+    Remove a COMPLETED, CANCELLED or WRONG order - the order and everything that belongs only to it, in ONE transaction.
     * An order that is still running and already has production recorded must be cancelled first (so nobody removes live work
       by accident).
     * Nothing protected points at it   -> ERASED: the order, its sub-orders, parts, workflow steps and their history, pending
@@ -58,7 +59,7 @@ def remove_order(db: Session, order: Order, actor: User, reason: str = "") -> di
     * Production / stock-ledger history points at it (immutable by design) -> ARCHIVED (status 'removed', hidden everywhere,
       restorable). The order number AND every sub-order number are released, so a new order can use them immediately.
     Either way the request is one transaction: any error rolls everything back, never a half-deleted order."""
-    if order.status == "removed":
+    if order.status == "removed" and not permanent:
         raise HTTPException(409, "This order is already removed")
     has_prod = _order_has_production(db, order.id)
     if order.status in OPEN_STATUSES and has_prod:
@@ -74,7 +75,7 @@ def remove_order(db: Session, order: Order, actor: User, reason: str = "") -> di
               "parts": len(comp_ids), "workflow_steps": len(step_ids)}
     blockers = _history_blockers(db, oid, comp_ids, step_ids)
     audit_detail = {"order_number": number, "previous_status": prev, "reason": reason, "had_production": has_prod, **counts}
-    if not blockers:
+    if permanent and not blockers:
         try:
             with db.begin_nested():     # savepoint inside the request transaction: a failure here undoes only the erase attempt
                 db.execute(update(ExcelImportSession).where(ExcelImportSession.order_id == oid).values(order_id=None))
@@ -92,6 +93,8 @@ def remove_order(db: Session, order: Order, actor: User, reason: str = "") -> di
             log.warning("order %s could not be erased (%s); archiving instead", oid, str(e.__cause__ or e)[:200])
             blockers = ["a database protection rule"]
             order = db.get(Order, oid)
+    if prev == "removed":
+        raise HTTPException(409, "This order has protected history and must stay in the Bin")
     order.previous_status = prev
     order.original_order_number = number
     order.order_number = f"{number[:28]}~removed-{oid}"

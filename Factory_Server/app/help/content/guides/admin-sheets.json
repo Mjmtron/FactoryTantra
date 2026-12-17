@@ -1,0 +1,28 @@
+{
+  "id": "admin-sheets",
+  "title": "Sheet management",
+  "description": "Sheet stock by material, thickness and size.",
+  "roles": [
+    "admin",
+    "owner"
+  ],
+  "module": "sheets",
+  "version": "4.0.0",
+  "tags": [
+    "sheet",
+    "plate",
+    "thickness"
+  ],
+  "errors": [],
+  "related": [
+    "admin-inventory"
+  ],
+  "tutorial": null,
+  "verification": "tested",
+  "steps": [
+    {
+      "title": "View",
+      "body": "**Sheet Management** lists sheet stock. Issues and returns of sheets are recorded from the phone app and appear here."
+    }
+  ]
+}

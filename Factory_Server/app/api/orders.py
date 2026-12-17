@@ -35,7 +35,7 @@ def step_out(s: ComponentProcess) -> dict:
 
 def comp_out(c: Component, steps: bool = False) -> dict:
     eff = max(c.required_qty - c.written_off_qty, 0)
-    out = {"id": c.id, "suborder_id": c.suborder_id, "name": c.name, "drawing_number": c.drawing_number,
+    out = {"id": c.id, "suborder_id": c.suborder_id, "name": c.name, "drawing_number": c.drawing_number, "pdf_name": c.pdf_name,
            "material_id": c.material_id, "material": c.material.name if c.material else None,
            "thickness_mm": c.thickness_mm, "length_mm": c.length_mm, "width_mm": c.width_mm,
            "required_qty": c.required_qty, "completed_qty": c.completed_qty, "rejected_qty": c.rejected_qty,
@@ -110,6 +110,18 @@ def _get(db, model, id_, label):
 
 
 # ----------------------------------------------------------------------------- companies
+def _company_name(db: Session, name: str, cid: int | None = None) -> str:
+    name = " ".join(name.split())
+    if not name:
+        raise HTTPException(422, "Company name is required")
+    q = select(Company.id).where(func.lower(Company.name) == name.lower())
+    if cid:
+        q = q.where(Company.id != cid)
+    if db.scalar(q):
+        raise HTTPException(409, "Company already exists (check archived companies too)")
+    return name
+
+
 @router.get("/companies")
 def list_companies(db: Session = Depends(get_db, scope="function"), _=Depends(require("orders.read"))):
     return [{"id": c.id, "name": c.name, "contact_person": c.contact_person, "contact_details": c.contact_details,
@@ -119,8 +131,7 @@ def list_companies(db: Session = Depends(get_db, scope="function"), _=Depends(re
 
 @router.post("/companies", status_code=201)
 def create_company(body: CompanyIn, db: Session = Depends(get_db, scope="function"), u: User = Depends(require("orders.write"))):
-    if db.scalar(select(Company).where(func.lower(Company.name) == body.name.lower())):
-        raise HTTPException(409, "Company already exists")
+    body.name = _company_name(db, body.name)
     c = Company(**body.model_dump())
     db.add(c)
     db.flush()
@@ -132,11 +143,26 @@ def create_company(body: CompanyIn, db: Session = Depends(get_db, scope="functio
 def patch_company(cid: int, body: CompanyPatch, db: Session = Depends(get_db, scope="function"),
                   u: User = Depends(require("orders.write"))):
     c = _get(db, Company, cid, "Company")
-    for k, v in body.model_dump(exclude_unset=True).items():
+    if body.name is not None:
+        body.name = _company_name(db, body.name, cid)
+    for k, v in body.model_dump(exclude_unset=True, exclude_none=True).items():
         setattr(c, k, v)
     audit(db, u, "company.update", "company", c.id)
     return {"id": c.id, "name": c.name, "contact_person": c.contact_person, "contact_details": c.contact_details,
             "address": c.address, "notes": c.notes, "is_active": c.is_active}
+
+
+@router.delete("/companies/{cid}")
+def delete_company(cid: int, db: Session = Depends(get_db, scope="function"), u: User = Depends(require("orders.write"))):
+    """A company with orders (including binned ones) is archived; an unused one is deleted."""
+    c = _get(db, Company, cid, "Company")
+    used = db.scalar(select(func.count()).select_from(Order).where(Order.company_id == cid))
+    if used:
+        c.is_active = False
+    else:
+        db.delete(c)
+    audit(db, u, "company.archive" if used else "company.delete", "company", cid)
+    return {"archived": bool(used), "deleted": not used}
 
 
 # ----------------------------------------------------------------------------- orders
@@ -161,17 +187,31 @@ def list_orders(company_id: int | None = None, status: str | None = None, search
 
 @router.post("/orders", status_code=201)
 def create_order(body: OrderIn, db: Session = Depends(get_db, scope="function"), u: User = Depends(require("orders.write"))):
-    _get(db, Company, body.company_id, "Company")
+    if not _get(db, Company, body.company_id, "Company").is_active:
+        raise HTTPException(409, "This company is archived")
     if db.scalar(select(Order).where(Order.order_number == body.order_number)):
         raise HTTPException(409, "Order number already exists")
     data = body.model_dump(exclude_none=True)
+    folder_path = (data.pop("drawing_folder", "") or "").strip()
     o = Order(**data)
     db.add(o)
     db.flush()
     db.refresh(o)
     audit(db, u, "order.create", "order", o.id, {"order_number": o.order_number})
+    folder_info = None
+    if folder_path:          # V4.2: never blocks the order - a wrong folder is reported and can be fixed later
+        from app.services import order_drawings as od
+        try:
+            with db.begin_nested():
+                att = od.attach_folder(db, u, o, folder_path)
+            folder_info = {"attached": True, "folder_id": att["folder_id"], "warnings": att["warnings"]}
+        except ValueError as e:
+            folder_info = {"attached": False, "error": str(e)}
     emit(db, "order.created", {"order_id": o.id}, permission="orders.read")
-    return order_out(db, o, detail=True)
+    out = order_out(db, o, detail=True)
+    if folder_info is not None:
+        out["drawing_folder"] = folder_info
+    return out
 
 
 @router.get("/orders/{oid}")
@@ -183,10 +223,15 @@ def get_order(oid: int, db: Session = Depends(get_db, scope="function"), _=Depen
 def patch_order(oid: int, body: OrderPatch, db: Session = Depends(get_db, scope="function"), u: User = Depends(require("orders.write"))):
     o = _get(db, Order, oid, "Order")
     d = body.model_dump(exclude_unset=True)
-    old_date = o.expected_delivery
+    old_date, old_status = o.expected_delivery, o.status
     for k, v in d.items():
         setattr(o, k, v)
     audit(db, u, "order.update", "order", o.id, {k: str(v) for k, v in d.items()})
+    if d.get("status") == "cancelled" and old_status != "cancelled":      # v4.1: pay the people for the work they already did
+        from app.services import order_xp
+        settled = order_xp.settle_cancelled(db, o, u)
+        if settled:
+            audit(db, u, "order.cancel_xp", "order", o.id, {"stages": settled})
     if "expected_delivery" in d and d["expected_delivery"] != old_date:
         notify_delivery_changed(db, o, old_date)
     emit(db, "order.updated", {"order_id": o.id}, permission="orders.read")
@@ -194,10 +239,10 @@ def patch_order(oid: int, body: OrderPatch, db: Session = Depends(get_db, scope=
 
 
 @router.delete("/orders/{oid}")
-def remove_order_api(oid: int, reason: str = "", db: Session = Depends(get_db, scope="function"), u: User = Depends(require("orders.write"))):
+def remove_order_api(oid: int, reason: str = "", permanent: bool = False, db: Session = Depends(get_db, scope="function"), u: User = Depends(require("orders.write"))):
     """Remove a completed, cancelled or wrongly entered order (see services/removal.py for exactly what happens)."""
     from app.services.removal import remove_order
-    return remove_order(db, _get(db, Order, oid, "Order"), u, reason.strip())
+    return remove_order(db, _get(db, Order, oid, "Order"), u, reason.strip(), permanent)
 
 
 @router.post("/orders/{oid}/restore")
@@ -255,6 +300,8 @@ def create_component(sid: int, body: ComponentIn, db: Session = Depends(get_db, 
     sub = _get(db, Suborder, sid, "Suborder")
     _validate_component_refs(db, body)
     d = body.model_dump(exclude={"process_ids", "template_id", "bending_required"})
+    from app.services.order_drawings import auto_link_order, clean_pdf_name
+    d["pdf_name"] = clean_pdf_name(d.get("pdf_name"))
     d["delivery_date"] = d["delivery_date"] or sub.delivery_date or sub.order.expected_delivery
     c = Component(suborder_id=sub.id, **d)
     db.add(c)
@@ -266,6 +313,8 @@ def create_component(sid: int, body: ComponentIn, db: Session = Depends(get_db, 
         c.bending_source = "manual"
     db.refresh(c)
     audit(db, u, "component.create", "component", c.id)
+    if c.pdf_name or c.drawing_number:
+        auto_link_order(db, u, sub.order)          # V4.2: exact name in the order's drawing folder -> linked
     emit(db, "order.updated", {"order_id": sub.order_id}, permission="orders.read")
     return comp_out(c, steps=True)
 
@@ -282,8 +331,14 @@ def patch_component(cid: int, body: ComponentPatch, db: Session = Depends(get_db
     d = body.model_dump(exclude_unset=True)
     if "material_id" in d and d["material_id"] and not db.get(Material, d["material_id"]):
         raise HTTPException(422, "Material not found")
+    if d.get("pdf_name") is not None:
+        from app.services.order_drawings import clean_pdf_name
+        d["pdf_name"] = clean_pdf_name(d["pdf_name"])
     apply_component_changes(db, c, d)
     audit(db, u, "component.update", "component", c.id, {k: str(v) for k, v in d.items()})
+    if "pdf_name" in d or "drawing_number" in d:
+        from app.services.order_drawings import auto_link_order
+        auto_link_order(db, u, c.suborder.order)
     emit(db, "order.updated", {"order_id": c.suborder.order_id}, permission="orders.read")
     return comp_out(c, steps=True)
 
@@ -433,7 +488,7 @@ def duplicate_order(oid: int, body: DuplicateIn, db: Session = Depends(get_db, s
             if qty is None:
                 qty = max(int((Decimal(c.required_qty) * body.quantity_multiplier).to_integral_value()), 1) \
                     if body.quantity_multiplier else c.required_qty
-            nc = Component(suborder_id=ns.id, name=c.name, drawing_number=c.drawing_number, material_id=c.material_id,
+            nc = Component(suborder_id=ns.id, name=c.name, drawing_number=c.drawing_number, pdf_name=c.pdf_name, material_id=c.material_id,
                            thickness_mm=c.thickness_mm, length_mm=c.length_mm, width_mm=c.width_mm, required_qty=qty,
                            delivery_date=shifted(c.delivery_date), priority=c.priority,
                            bending_required=c.bending_required, bending_source=c.bending_source)
@@ -448,6 +503,12 @@ def duplicate_order(oid: int, body: DuplicateIn, db: Session = Depends(get_db, s
                 wf.log_history(db, nc, u, "created", {"duplicated_from_component": c.id})
             else:
                 wf.build_default_workflow(db, nc, u)
+    from app.models import OrderDrawingFolder           # V4.2: the copy uses the same drawing folder(s) and picks up exact matches
+    for link in db.scalars(select(OrderDrawingFolder).where(OrderDrawingFolder.order_id == src.id)).all():
+        db.add(OrderDrawingFolder(order_id=new.id, folder_id=link.folder_id, subpath=link.subpath, linked_by=u.id))
+    db.flush()
+    from app.services.order_drawings import auto_link_order
+    auto_link_order(db, u, new)
     audit(db, u, "order.duplicate", "order", new.id, {"from": src.id, "components": len(id_map)})
     emit(db, "order.created", {"order_id": new.id}, permission="orders.read")
     db.refresh(new)

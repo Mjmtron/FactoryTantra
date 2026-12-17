@@ -166,7 +166,8 @@ def _previous_info(db: Session, order: Order, process: Process, steps: list[Comp
     first = db.scalar(select(OrderEvent).where(OrderEvent.event_key == f"stagestart:{order.id}:{process.id}"))
     ids = [s.id for s in steps]
     worker_ids = list(dict.fromkeys(db.scalars(select(ProductionLog.user_id).where(
-        ProductionLog.component_process_id.in_(ids), ProductionLog.completed_delta > 0).order_by(ProductionLog.id)))) if ids else []
+        ProductionLog.component_process_id.in_(ids), ProductionLog.completed_delta > 0,
+        ProductionLog.id.not_in(__import__('app.services.corrections', fromlist=['x']).undone_log_ids())).order_by(ProductionLog.id)))) if ids else []
     names = [u.full_name for u in db.scalars(select(User).where(User.id.in_(worker_ids or [0])))]
     return {"started_at": started.isoformat() if started else None, "completed_at": finished.isoformat() if finished else None,
             "started_by": first.actor_user_id if first else None, "completed_by_ids": worker_ids, "completed_by": names}
@@ -296,11 +297,21 @@ def hand_over(db: Session, order: Order, process: Process, steps: list[Component
     results = []
     for npid, nsteps in next_stage_groups(steps).items():
         nproc = db.get(Process, npid)
+        from app.services import order_claims
+        claimed = order_claims.claimants(db, order.id, npid)                  # v4.3: people who reserved this upcoming stage
         if auto_assign_enabled(db) and actor is not None:
             todo = [s for s in nsteps if s.assigned_user_id is None]
             if todo:
-                asg.auto_assign(db, actor, todo)        # whole stage goes to ONE employee (see assignment.plan_assignments)
+                lead = next((u for u in claimed if not u.is_non_floor and u.employee and u.employee.availability not in asg.UNASSIGNABLE_STATES
+                             and asg.open_task_counts(db).get(u.id, 0) < u.employee.max_active_tasks), None)
+                if lead is not None:                    # the first eligible claimant gets the whole stage (shared work rules still apply)
+                    from app.services import production as prod
+                    for s in todo:
+                        prod.assign_unchecked(db, s, lead.id, None, actor, auto=True)
+                else:
+                    asg.auto_assign(db, actor, todo)    # whole stage goes to ONE employee (see assignment.plan_assignments)
         rec, how = _recipients(db, order, nproc, nsteps, actor)
+        rec = list(dict.fromkeys([u.id for u in claimed] + rec))            # claimants are told first, once
         ctx = build_context(db, order, process, steps, nsteps)
         title = _title(order, f"NEW ORDER READY FOR {nproc.name.upper()}")
         body = render_body(ctx, nproc.name)

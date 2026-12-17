@@ -9,6 +9,8 @@ from app.core.db import get_db
 from app.models import (XpAward, Achievement, Company, Component, ComponentProcess, Department, Employee, InventoryItem, Machine,
                         Order, ProductionLog, Role, Suborder, User, UserAchievement)
 from app.services.xp import level_for_xp, xp_to_next_level
+from app.core.permissions import NON_FLOOR_ROLES
+from app.models.auth import non_floor_sql
 
 router = APIRouter(tags=["dashboard"])
 DAILY_GOAL_PIECES = 50  # simple default "daily mission"; change here (see Feature Modification Guide)
@@ -80,7 +82,7 @@ def _dept_perf(db: Session, since: datetime):
                 func.coalesce(func.sum(ProductionLog.rejected_delta), 0))
          .select_from(Department).join(Employee, Employee.department_id == Department.id)
          .join(User, User.id == Employee.user_id).join(Role, Role.id == User.role_id)
-         .join(ProductionLog, ProductionLog.user_id == Employee.user_id).where(ProductionLog.created_at >= since, Role.name != "owner")
+         .join(ProductionLog, ProductionLog.user_id == Employee.user_id).where(ProductionLog.created_at >= since, ~non_floor_sql())
          .group_by(Department.name))
     return [{"department": n, "completed": int(c), "rejected": int(r)} for n, c, r in db.execute(q)]
 
@@ -148,7 +150,7 @@ def my_stats(db: Session = Depends(get_db, scope="function"), user: User = Depen
     ach = db.execute(select(Achievement.code, Achievement.title, UserAchievement.earned_at)
                      .join(UserAchievement, UserAchievement.achievement_id == Achievement.id)
                      .where(UserAchievement.user_id == user.id)).all()
-    xp_on = user.role.name != "owner"
+    xp_on = not user.is_non_floor
     xp = (emp.xp if emp else 0) if xp_on else 0
     return {"xp_enabled": xp_on, "name": user.full_name, "department": emp.department.name if emp and emp.department else None,
             "workstation": emp.workstation if emp else "", "xp": xp, "level": level_for_xp(xp),
@@ -171,7 +173,7 @@ def leaderboard(period: str = "week", scope: str = "employee", db: Session = Dep
                     func.coalesce(func.sum(ProductionLog.completed_delta), 0))
              .outerjoin(ProductionLog, (ProductionLog.user_id == User.id) & (ProductionLog.created_at >= since))
              .join(Role, Role.id == User.role_id)
-             .where(User.is_active.is_(True), Role.name != "owner").group_by(User.id, User.full_name))
+             .where(User.is_active.is_(True), ~non_floor_sql()).group_by(User.id, User.full_name))
         rows = [(u, n, int(x or 0) + int(bonus.get(u, 0)), int(pcs or 0), int(bonus.get(u, 0)))
                 for u, n, x, pcs in db.execute(q) if (x or pcs or bonus.get(u))]
         rows.sort(key=lambda r: -r[2])

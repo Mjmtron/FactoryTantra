@@ -88,3 +88,23 @@ String statusLabel(String s) =>
 
 Color priorityColor(int p) => p <= 1 ? Palette.red : (p == 2 ? Palette.amber : (p == 3 ? Palette.teal : Palette.muted));
 String priorityLabel(int p) => const ['', 'URGENT', 'HIGH', 'NORMAL', 'LOW'][p.clamp(1, 4)];
+
+/// Priority order for task lists: 1 (urgent) first, then nearest deadline, then id. Stable and independent of creation date.
+/// Works on any item exposing `priority`, `deadline` and `id` (TaskItem).
+List<T> sortByPriority<T>(List<T> items) {
+  final out = List<T>.from(items);
+  out.sort((x, y) {
+    final a = x as dynamic, b = y as dynamic;
+    final p = (a.priority as int).compareTo(b.priority as int);
+    if (p != 0) return p;
+    final DateTime? da = a.deadline as DateTime?, db = b.deadline as DateTime?;
+    if (da == null && db != null) return 1;
+    if (da != null && db == null) return -1;
+    if (da != null && db != null) {
+      final c = da.compareTo(db);
+      if (c != 0) return c;
+    }
+    return (a.id as int).compareTo(b.id as int);
+  });
+  return out;
+}

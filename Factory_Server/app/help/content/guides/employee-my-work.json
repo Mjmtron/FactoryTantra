@@ -1,0 +1,50 @@
+{
+  "id": "employee-my-work",
+  "title": "Finding and doing your tasks",
+  "description": "The task list, starting work, updating pieces and reporting problems.",
+  "roles": [
+    "employee"
+  ],
+  "module": "tasks",
+  "version": "4.0.0",
+  "tags": [
+    "task",
+    "progress",
+    "claim",
+    "drawing",
+    "problem"
+  ],
+  "errors": [],
+  "related": [
+    "employee-xp",
+    "employee-offline"
+  ],
+  "tutorial": "employee-first-task",
+  "verification": "tested",
+  "steps": [
+    {
+      "title": "Your tasks",
+      "body": "**My Work** lists each task with the process (for example Laser), the part, how many are done and how many are left."
+    },
+    {
+      "title": "Claim work",
+      "body": "If **Available work** is shown, **Claim** takes a task for yourself when you are allowed to."
+    },
+    {
+      "title": "Start",
+      "body": "Press **Start** when you begin. A task that cannot start yet says why (for example the earlier step is not finished)."
+    },
+    {
+      "title": "Update progress",
+      "body": "Press **Update progress**, enter the pieces finished since your last update and any rejected pieces, add a short note if useful, then **Save**. Enter only the new pieces, not the running total."
+    },
+    {
+      "title": "Open the drawing",
+      "body": "Press **Open drawing** to see the PDF for the part."
+    },
+    {
+      "title": "Report a problem",
+      "body": "Press **Report a problem**, choose quality, material, drawing, safety or other, describe it and send. Your supervisor is told."
+    }
+  ]
+}

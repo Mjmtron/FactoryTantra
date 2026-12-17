@@ -35,7 +35,8 @@ FIELD_LABELS = {
     "order_number": "Order Number", "suborder_number": "Sub-order Number", "part_number": "Part Number",
     "part_name": "Part Name", "description": "Description", "quantity": "Quantity", "material": "Material",
     "grade": "Grade", "thickness": "Thickness", "sheet_size": "Sheet Size", "drawing_number": "Drawing Number",
-    "drawing_revision": "Drawing Revision", "component_id": "Component ID", "company": "Company", "bending": "Bending"}
+    "drawing_revision": "Drawing Revision", "component_id": "Component ID", "company": "Company", "bending": "Bending",
+    "pdf_name": "PDF Name"}
 REQUIRED = ["order_number", "suborder_number", "part_name", "quantity"]
 SYNONYMS = {
     "order_number": ["ordernumber", "orderno", "order", "ordernum", "ponumber", "pono", "po"],
@@ -51,6 +52,7 @@ SYNONYMS = {
     "thickness": ["thickness", "thicknessmm", "thk", "thick", "gauge"],
     "sheet_size": ["sheetsize", "size", "sheet", "platesize"],
     "drawing_number": ["drawingnumber", "drawingno", "drgno", "drawing", "dwgno", "dwg", "drg", "drgnumber", "drawingnum"],
+    "pdf_name": ["pdfname", "pdf", "pdffile", "pdffilename", "drawingpdf", "drawingfile", "drawingfilename", "drgpdf", "pdfnumber"],
     "drawing_revision": ["drawingrevision", "revision", "rev", "drgrev", "revno"],
     "component_id": ["componentid", "internalid", "internalcomponentid", "tantraid"],
     "company": ["company", "customer", "client", "customername"],
@@ -151,19 +153,20 @@ def template_xlsx() -> bytes:
     ws = wb.active
     ws.title = "Components"
     cols = ["Order Number", "Sub-order Number", "Part Number", "Part Name", "Description", "Quantity", "Material", "Grade",
-            "Thickness", "Sheet Size", "Drawing Number", "Drawing Revision", "Component ID", "Company", "Bending"]
+            "Thickness", "Sheet Size", "Drawing Number", "Drawing Revision", "Component ID", "Company", "Bending", "PDF Name"]
     ws.append(cols)
-    ws.append(["105", "105-A", "P001", "Main Body", "Cabinet main body", 10, "SS", "304", 2, "4 x 8", "DWG-105-01", "A", None, "Company X", "Yes"])
-    ws.append(["105", "105-A", "P002", "Side Panel", "", 20, "MS", "Standard", 1.5, "5 x 10", "DWG-105-02", "B", None, "Company X", "No"])
+    ws.append(["105", "105-A", "P001", "Main Body", "Cabinet main body", 10, "SS", "304", 2, "4 x 8", "DWG-105-01", "A", None, "Company X", "Yes", "DWG-105-01.pdf"])
+    ws.append(["105", "105-A", "P002", "Side Panel", "", 20, "MS", "Standard", 1.5, "5 x 10", "DWG-105-02", "B", None, "Company X", "No", "DWG-105-02.pdf"])
     notes = wb.create_sheet("Instructions")
     for line in ["Order Number, Sub-order Number, Part Name and Quantity are required. One order per file.",
                  "Part Number is the customer's part number: it is how re-uploaded revisions find the same component.",
                  "Component ID is optional; leave it blank unless you exported the sheet from Factory Tantra.",
                  "Material = SS / MS / Aluminium / Copper / Brass / GI (or a custom material). Grade = 304 / 316 / Standard ...",
                  "Thickness in mm. Sheet Size: 4 x 8 or 5 x 10 (feet), or custom millimetres such as 1000 x 2000.",
-                 "Blank cells on an existing component mean 'leave unchanged' - EXCEPT in the Bending column, where a blank cell means 'bending not required'.",
+                 "Blank cells on an existing component mean 'leave unchanged'.",
                  "Company is only needed when the order does not exist yet.",
-                 "Bending (optional): Yes / Y / 1 / Bend = bending needed; No / N / 0 / blank = not needed. Headings such as Bending, Bend, Bending Required, Required Bending or Bend Required work. If the file has no bending column the app asks you to choose all / none / manual."]:
+                 "PDF Name (optional): the drawing file of the part, e.g. DWG-105-01.pdf (the .pdf, capitals and spaces do not matter). The order's drawing folder is searched for it.",
+                 "Bending (optional): Yes / Y / 1 / Bend = bending needed; No / N / 0 / blank = not needed. Any heading like Bend Required or Bending Y/N works."]:
         notes.append([line])
     buf = io.BytesIO()
     wb.save(buf)
@@ -255,6 +258,9 @@ def parse_rows(db: Session, headers: list[str], body: list[tuple[int, list]], ma
             v = cell(f)
             if v is not None:
                 r[k] = str(v).strip()
+        if cell("pdf_name") is not None:        # V4.2: the drawing file named in the sheet ("pdf name" / "pdf" column)
+            from app.services.order_drawings import clean_pdf_name
+            r["pdf_name"] = clean_pdf_name(cell("pdf_name"))
         if isinstance(cell("order_number"), float) and float(cell("order_number")).is_integer():
             r["order"] = str(int(cell("order_number")))
         if cell("component_id") is not None:
@@ -319,7 +325,7 @@ def snapshot(c: Component) -> dict:
             "thickness_mm": str(c.thickness_mm) if c.thickness_mm is not None else None,
             "sheet_len": str(c.sheet_length_mm) if c.sheet_length_mm is not None else None,
             "sheet_wid": str(c.sheet_width_mm) if c.sheet_width_mm is not None else None,
-            "drawing_number": c.drawing_number, "drawing_revision": c.drawing_revision, "part_number": c.part_number,
+            "drawing_number": c.drawing_number, "drawing_revision": c.drawing_revision, "pdf_name": c.pdf_name, "part_number": c.part_number,
             "suborder": c.suborder.suborder_number, "lifecycle": c.lifecycle, "bending_required": c.bending_required}
 
 
@@ -360,10 +366,12 @@ def diff_row(db: Session, c: Component, r: dict) -> dict:
     if "sheet_len" in r and (c.sheet_length_mm != D(r["sheet_len"]) or c.sheet_width_mm != D(r["sheet_wid"])):
         d["sheet_size"] = {"old": f"{c.sheet_length_mm} x {c.sheet_width_mm}" if c.sheet_length_mm else None,
                            "new": f"{r['sheet_len']} x {r['sheet_wid']}"}
-    for k, attr, kind in (("drawing_number", "drawing_number", "drawing"), ("drawing_revision", "drawing_revision", "drawing")):
+    for k, attr, kind in (("drawing_number", "drawing_number", "drawing"), ("drawing_revision", "drawing_revision", "drawing"),
+                          ("pdf_name", "pdf_name", "drawing")):
         if k in r and r[k] != getattr(c, attr):
-            d.setdefault(kind, {"old": f"{c.drawing_number} rev {c.drawing_revision}".strip(), "new": None})
-            d[kind]["new"] = f"{r.get('drawing_number', c.drawing_number)} rev {r.get('drawing_revision', c.drawing_revision)}".strip()
+            d.setdefault(kind, {"old": f"{c.drawing_number} rev {c.drawing_revision}".strip() + (f" pdf {c.pdf_name}" if c.pdf_name else ""), "new": None})
+            d[kind]["new"] = (f"{r.get('drawing_number', c.drawing_number)} rev {r.get('drawing_revision', c.drawing_revision)}".strip()
+                              + (f" pdf {r.get('pdf_name', c.pdf_name)}" if r.get("pdf_name", c.pdf_name) else ""))
     if r["name"] and r["name"] != c.name:
         d["name"] = {"old": c.name, "new": r["name"]}
     if "description" in r and r["description"] != c.description:
@@ -752,6 +760,7 @@ def apply_row_update(db: Session, comp: Component, r: dict, user: User, sid: int
     if "drawing" in diffs:
         d["drawing_number"] = r.get("drawing_number", comp.drawing_number)
         d["drawing_revision"] = r.get("drawing_revision", comp.drawing_revision)
+        d["pdf_name"] = r.get("pdf_name", comp.pdf_name)
     for k, attr in (("name", "name"), ("description", "description"), ("part_number", "part_number")):
         if k in diffs:
             d[attr] = r["name"] if k == "name" else r[k]
@@ -779,7 +788,7 @@ def _create_component(db: Session, order: Order, r: dict, user: User, template_i
     so = _get_or_make_sub(db, order, r["sub"])
     c = Component(suborder_id=so.id, name=r["name"], part_number=r["part_number"], description=r.get("description", ""),
                   drawing_number=r.get("drawing_number", ""), drawing_revision=r.get("drawing_revision", ""),
-                  material_id=r.get("material_id"), thickness_mm=D(r["thickness"]) if r.get("thickness") else None,
+                  pdf_name=r.get("pdf_name", ""), material_id=r.get("material_id"), thickness_mm=D(r["thickness"]) if r.get("thickness") else None,
                   sheet_length_mm=D(r["sheet_len"]) if r.get("sheet_len") else None,
                   sheet_width_mm=D(r["sheet_wid"]) if r.get("sheet_wid") else None,
                   required_qty=r["qty"], delivery_date=order.expected_delivery, priority=so.priority)
@@ -888,6 +897,8 @@ def apply_session(db: Session, user: User, sid: int, decisions: list[dict], note
             company = db.get(Company, sess.options["default_company_id"])
         if not company:
             raise HTTPException(422, "Choose a company to create the new order")
+        if not company.is_active:
+            raise HTTPException(409, f"Company '{company.name}' is archived. Restore it before importing.")
         order = Order(order_number=sess.order_number, company_id=company.id)
         db.add(order)
         db.flush()
@@ -940,6 +951,7 @@ def apply_session(db: Session, user: User, sid: int, decisions: list[dict], note
             else:
                 done["unchanged"] += 1
     recompute_order_status(db, order)
+    _auto_link_drawings(db, user, order)
     sess.status, sess.decided_by, sess.decided_at, sess.decision_note = "applied", user.id, datetime.now(timezone.utc), note
     sess.revision_no = (db.scalar(select(func.max(ExcelImportSession.revision_no)).where(
         ExcelImportSession.order_id == order.id, ExcelImportSession.status == "applied")) or 0) + 1
@@ -947,6 +959,17 @@ def apply_session(db: Session, user: User, sid: int, decisions: list[dict], note
     audit(db, user, "excel.apply", "excel_session", sess.id, {"order": order.order_number, "revision": sess.revision_no, **done})
     db.flush()
     return sess
+
+
+def _auto_link_drawings(db: Session, user: User, order: Order) -> None:
+    """V4.2: parts whose PDF name now exactly matches a file in the order's drawing folder get that drawing. Never blocks an import."""
+    try:
+        with db.begin_nested():
+            from app.services.order_drawings import auto_link_order
+            auto_link_order(db, user, order)
+    except Exception:      # noqa: BLE001
+        import logging
+        logging.getLogger("tantra.excel").exception("drawing auto-link after import failed")
 
 
 def reject_session(db: Session, user: User, sid: int, note: str) -> ExcelImportSession:
@@ -964,7 +987,7 @@ def compare_sessions(a: ExcelImportSession, b: ExcelImportSession) -> dict:
     """Row-level diff between two uploaded files (matched by sub-order + part number, else sub-order + name)."""
     key = lambda r: (norm(r.get("sub")), norm(r.get("part_number")) or "nm:" + norm(r.get("name")))
     A, B = {key(r): r for r in a.rows}, {key(r): r for r in b.rows}
-    fields = ("name", "qty", "material_id", "thickness", "sheet_len", "sheet_wid", "drawing_number", "drawing_revision", "description")
+    fields = ("name", "qty", "material_id", "thickness", "sheet_len", "sheet_wid", "drawing_number", "drawing_revision", "pdf_name", "description")
     added = [B[k] for k in B if k not in A]
     removed = [A[k] for k in A if k not in B]
     changed = []
@@ -979,7 +1002,7 @@ def compare_sessions(a: ExcelImportSession, b: ExcelImportSession) -> dict:
 
 # ------------------------------------------------------------------------------------------ in-app bulk editor
 BULK_FIELDS = ("quantity", "material_id", "thickness_mm", "sheet_size_id", "sheet_length_mm", "sheet_width_mm",
-               "drawing_number", "drawing_revision", "description")
+               "drawing_number", "drawing_revision", "pdf_name", "description")
 
 
 def _bulk_row(db: Session, comp: Component, ch: dict) -> dict:
@@ -1014,6 +1037,9 @@ def _bulk_row(db: Session, comp: Component, ch: dict) -> dict:
     for k in ("drawing_number", "drawing_revision", "description"):
         if ch.get(k) is not None:
             r[k] = str(ch[k]).strip()
+    if ch.get("pdf_name") is not None:
+        from app.services.order_drawings import clean_pdf_name
+        r["pdf_name"] = clean_pdf_name(ch["pdf_name"])
     if len(r) == 3:
         raise HTTPException(422, "Nothing to change: give at least one field")
     return r
@@ -1083,6 +1109,7 @@ def bulk_apply(db: Session, user: User, ids: list[int], ch: dict, decisions: dic
             done["changed"] += 1
     for oid in {c.suborder.order_id for c, _, _ in plan}:
         recompute_order_status(db, db.get(Order, oid))
+        _auto_link_drawings(db, user, db.get(Order, oid))
     audit(db, user, "component.bulk_edit_batch", "component", "", {"components": len(ids), **done})
     db.flush()
     return {"components": len(ids), "unchanged": len(ids) - len(plan), **done}

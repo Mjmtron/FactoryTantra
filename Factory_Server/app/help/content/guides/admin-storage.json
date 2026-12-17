@@ -1,0 +1,28 @@
+{
+  "id": "admin-storage",
+  "title": "Storage management and backups",
+  "description": "Disk space, backups and clean-up.",
+  "roles": [
+    "admin",
+    "owner"
+  ],
+  "module": "storage",
+  "version": "4.0.0",
+  "tags": [
+    "storage",
+    "backup",
+    "disk"
+  ],
+  "errors": [],
+  "related": [
+    "developer-backup"
+  ],
+  "tutorial": null,
+  "verification": "tested",
+  "steps": [
+    {
+      "title": "View",
+      "body": "**Storage Management** shows disk use and the list of backups. Keep at least one recent verified backup; ask the developer if the list is empty or old."
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "id": "admin-workflow",
+  "title": "Production workflow and assigning work",
+  "description": "Seeing every step and who has it.",
+  "roles": [
+    "admin",
+    "owner"
+  ],
+  "module": "workflow",
+  "version": "4.0.0",
+  "tags": [
+    "workflow",
+    "assign",
+    "task",
+    "bending"
+  ],
+  "errors": [],
+  "related": [
+    "admin-employees"
+  ],
+  "tutorial": null,
+  "verification": "tested",
+  "steps": [
+    {
+      "title": "The board",
+      "body": "**Production Workflow** shows all process steps by status: not started, assigned, in progress, on hold, blocked, completed."
+    },
+    {
+      "title": "Assignment",
+      "body": "Work is assigned to employees, or employees claim available work in the phone app. Automatic assignment can be switched on in **Settings**; it only considers active employee accounts with room for more work. Owners and developers are never assigned work."
+    },
+    {
+      "title": "Bending",
+      "body": "Parts flagged for bending get a bending step in their route; parts that do not need it skip it."
+    }
+  ]
+}

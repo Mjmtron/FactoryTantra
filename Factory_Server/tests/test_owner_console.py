@@ -201,11 +201,21 @@ def test_web_login_secure_cookie_over_https(client, H):
         assert "strict-transport-security" in r.headers
 
 
-def test_employees_cannot_use_browser_console(client, H):
-    r = web_login(client, "employee")
-    assert r.status_code == 403 and "owner and administrators" in r.json()["detail"]
+def test_account_without_permissions_cannot_use_browser_app(client, H, db):
+    """V4.0 changed this rule: the desktop app now serves every role (employee mode, developer mode), so the browser gate is
+    'the role has at least one permission'. A role with none is still refused, its session revoked, and the refusal audited."""
+    from app.models import Role
+    db.add(Role(name="nobody", rank=1)); db.commit()
+    from tests.conftest import make_user
+    make_user(db, "nobody1", "nobody")
+    r = web_login(client, "nobody1")
+    assert r.status_code == 403 and "no permissions" in r.json()["detail"]
     assert client.post("/auth/web/refresh", headers=WEB).status_code == 401
     assert any(l["action"] == "web_login_denied" for l in client.get("/audit", headers=H["owner"]).json())
+
+
+def test_employees_can_sign_in_to_the_desktop_app(client, H):
+    assert web_login(client, "employee").status_code == 200
 
 
 def test_web_session_expires_after_configured_hours(client, H, db):

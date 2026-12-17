@@ -8,6 +8,7 @@ import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
 import '../orders/attachments_sheet.dart';
 import 'progress_sheet.dart';
+import 'team_sheet.dart';
 
 /// One manufacturing task with the four big actions: START TASK / UPDATE PROGRESS / REPORT ISSUE / MARK COMPLETED.
 class TaskCard extends StatelessWidget {
@@ -176,6 +177,11 @@ class TaskCard extends StatelessWidget {
                     icon: const Icon(Icons.architecture),
                     label: const Text('DRAWINGS'),
                   ),
+                OutlinedButton.icon(
+                  onPressed: () => showTeamSheet(context, task),
+                  icon: const Icon(Icons.groups_outlined),
+                  label: const Text('TEAM'),
+                ),
                 OutlinedButton.icon(
                   onPressed: () => _issue(context),
                   icon: const Icon(Icons.report_problem_outlined),

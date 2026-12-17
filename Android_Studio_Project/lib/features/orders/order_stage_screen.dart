@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
@@ -33,10 +34,29 @@ class _OrderStageScreenState extends State<OrderStageScreen> {
   bool _loading = true, _busy = false;
   int? _pid;
   final Set<int> _selected = {};
+  final _search = TextEditingController();
+  Timer? _debounce;
+  String _q = '';
 
   List<Map<String, dynamic>> get _stages => asMapList(_o?['stages']);
   Map<String, dynamic>? get _stage => _stages.where((s) => asInt(s['process_id']) == _pid).firstOrNull;
   bool get _wholeFirst => asStr(_stage?['update_mode']) == 'whole_order';
+
+  void _onSearch(String v) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 300), () {
+      if (!mounted) return;
+      setState(() => _q = v.trim());
+      _load();
+    });
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _search.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -48,7 +68,7 @@ class _OrderStageScreenState extends State<OrderStageScreen> {
   Future<void> _load() async {
     final app = context.read<AppState>();
     try {
-      final o = await app.api.orderOverview(widget.orderId, processId: _pid);
+      final o = await app.api.orderOverview(widget.orderId, processId: _pid, q: _q);
       if (!mounted) return;
       setState(() {
         _o = o;
@@ -353,6 +373,26 @@ class _OrderStageScreenState extends State<OrderStageScreen> {
         const SizedBox(height: 8),
         if (_wholeFirst) ...[whole, const SizedBox(height: 12), selectedBar] else ...[selectedBar, const SizedBox(height: 12), ExpansionTile(title: const Text('Update the entire order'), children: [whole])],
         const SizedBox(height: 14),
+        TextField(
+          controller: _search,
+          textInputAction: TextInputAction.search,
+          decoration: InputDecoration(
+            prefixIcon: const Icon(Icons.search),
+            hintText: 'Search this order: drawing no., part name, item no.',
+            suffixIcon: _q.isEmpty
+                ? null
+                : IconButton(icon: const Icon(Icons.close), onPressed: () { _search.clear(); _onSearch(''); }),
+            isDense: true,
+          ),
+          onChanged: _onSearch,
+        ),
+        if (_q.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text('Showing ${asInt(o['matched'], parts.length)} of ${asInt(o['total_parts'], parts.length)} parts. Whole-order buttons above still apply to the entire order.',
+                style: const TextStyle(color: Palette.muted, fontSize: 12)),
+          ),
+        const SizedBox(height: 8),
         Row(children: [
           Text('PARTS (${actionable.length} open of ${parts.length})', style: const TextStyle(fontWeight: FontWeight.w800, color: Palette.muted, letterSpacing: 1)),
           const Spacer(),
@@ -364,6 +404,8 @@ class _OrderStageScreenState extends State<OrderStageScreen> {
           TextButton(onPressed: () => setState(_selected.clear), child: const Text('Clear')),
         ]),
         for (final p in parts) _partTile(p),
+        if (parts.isEmpty && _q.isNotEmpty)
+          const Padding(padding: EdgeInsets.all(16), child: Text('No part of this order matches your search.', style: TextStyle(color: Palette.muted))),
       ],
     ]);
   }

@@ -84,16 +84,25 @@ def board(db: Session, statuses: tuple = ACTIVE, q: str = "", limit: int = 100, 
     return [_card(o, steps.get(o.id, []), counts.get(o.id, 0), today) for o in orders]
 
 
-def overview(db: Session, order: Order, process_id: int | None = None) -> dict:
+def overview(db: Session, order: Order, process_id: int | None = None, q: str = "", limit: int | None = None) -> dict:
+    """`q` (v4.3) filters the parts of THIS order only (the query is always scoped to order.id): every word must match one of
+    drawing number, part name, customer part number, description, drawing PDF name, sub-order number, or the item number."""
     steps = _order_steps(db, [order.id]).get(order.id, [])
-    comps = list(db.scalars(select(Component).join(Suborder).where(Suborder.order_id == order.id).order_by(Suborder.id, Component.id)).unique())
-    card = _card(order, steps, sum(1 for c in comps if c.lifecycle != "cancelled"), date.today())
+    all_comps = list(db.scalars(select(Component).join(Suborder).where(Suborder.order_id == order.id).order_by(Suborder.id, Component.id)).unique())
+    item_no = {c.id: i for i, c in enumerate(all_comps, 1)}
+    comps = [c for c in all_comps if _matches(c, item_no[c.id], q)] if q.strip() else all_comps
+    matched = len(comps)
+    if limit is not None:
+        comps = comps[:limit]
+    card = _card(order, steps, sum(1 for c in all_comps if c.lifecycle != "cancelled"), date.today())
     latest = {}
     for i in db.scalars(select(Inspection).where(Inspection.component_id.in_([c.id for c in comps] or [0])).order_by(Inspection.id)):
         latest[i.component_id] = i.result
     parts = []
     for c in comps:
-        row = {"component_id": c.id, "part": c.drawing_number or c.part_number or c.name, "name": c.name,
+        row = {"component_id": c.id, "item_no": item_no[c.id], "drawing_number": c.drawing_number, "part_number": c.part_number,
+               "description": c.description, "pdf_name": c.pdf_name,
+               "part": c.drawing_number or c.part_number or c.name, "name": c.name,
                "suborder": c.suborder.suborder_number, "quantity": c.required_qty, "completed_qty": c.completed_qty,
                "material": c.material.name if c.material else None, "thickness_mm": c.thickness_mm,
                "lifecycle": c.lifecycle, "bending_required": c.bending_required,
@@ -106,7 +115,21 @@ def overview(db: Session, order: Order, process_id: int | None = None) -> dict:
             sp = next((s for s in c.steps if s.process_id == process_id), None)
             row["stage_status"] = (sp.status if sp and sp.is_enabled and sp.status != "cancelled" else "not_required")
         parts.append(row)
-    return {**card, "parts": parts}
+    return {**card, "parts": parts, "matched": matched, "query": q.strip()}
+
+
+def _matches(c: Component, no: int, q: str) -> bool:
+    hay = " ".join([c.drawing_number or "", c.name or "", c.part_number or "", c.description or "", c.pdf_name or "",
+                    c.suborder.suborder_number if c.suborder else ""]).lower()
+    for w in q.lower().split():
+        w = w.lstrip("#")
+        if not w:
+            continue
+        if w.isdigit() and int(w) == no:
+            continue                                   # "7" / "#7" = item number 7 (also still matches as text below)
+        if w not in hay:
+            return False
+    return True
 
 
 def inspection_status(result: str | None) -> str:

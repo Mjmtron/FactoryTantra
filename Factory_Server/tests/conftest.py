@@ -7,6 +7,8 @@ os.environ["DATABASE_URL"] = os.environ.get(
 os.environ["ALEMBIC_DATABASE_URL"] = os.environ["DATABASE_URL"]
 os.environ["SECRET_KEY"] = "test-secret"
 os.environ["BCRYPT_ROUNDS"] = "4"  # fast hashing for tests only
+os.environ["TANTRA_ALLOW_INSECURE_SECRET"] = "1"   # tests use a short key on purpose; production refuses it (test_v43_security)
+os.environ["ENABLE_API_DOCS"] = "true"   # the route-sweep tests read /openapi.json; production default is OFF (see test_v43_security)
 
 import pytest
 from alembic import command
@@ -89,3 +91,9 @@ def legacy_xp():
         s.merge(AppSetting(key="xp_mode", value="legacy"))
         s.commit()
     yield
+
+
+def alembic_head() -> str:
+    """The newest migration revision in the code (tests compare the database against this instead of a hard-coded number)."""
+    from alembic.script import ScriptDirectory
+    return ScriptDirectory.from_config(Config("alembic.ini")).get_current_head()

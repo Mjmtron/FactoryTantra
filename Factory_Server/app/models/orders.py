@@ -27,7 +27,7 @@ class Order(Base, TimestampMixin):
     company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
     received_date: Mapped[date] = mapped_column(Date, server_default=func.current_date())
     expected_delivery: Mapped[date | None] = mapped_column(Date)
-    priority: Mapped[int] = mapped_column(Integer, default=2)  # 1 urgent .. 4 low
+    priority: Mapped[int] = mapped_column(Integer, default=4)  # 1 urgent .. 4 low
     category: Mapped[str] = mapped_column(String(80), default="")  # free text, not hard-coded
     description: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[str] = mapped_column(String(30), default="open", index=True)  # open/in_progress/completed/cancelled/removed
@@ -49,7 +49,7 @@ class Suborder(Base, TimestampMixin):
     suborder_number: Mapped[str] = mapped_column(String(60), unique=True)
     order_id: Mapped[int] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), index=True)
     delivery_date: Mapped[date | None] = mapped_column(Date)
-    priority: Mapped[int] = mapped_column(Integer, default=2)
+    priority: Mapped[int] = mapped_column(Integer, default=4)
     description: Mapped[str] = mapped_column(Text, default="")
     # v3.1: customer-facing number of a sub-order whose order was removed (archived); the live number is released for reuse
     original_suborder_number: Mapped[str | None] = mapped_column(String(60))
@@ -67,6 +67,7 @@ class Component(Base, TimestampMixin):
     suborder_id: Mapped[int] = mapped_column(ForeignKey("suborders.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(200))
     drawing_number: Mapped[str] = mapped_column(String(100), default="", index=True)
+    pdf_name: Mapped[str] = mapped_column(String(300), default="", server_default="")   # V4.2: drawing PDF named in the Excel "pdf name" column
     material_id: Mapped[int | None] = mapped_column(ForeignKey("materials.id"))
     thickness_mm: Mapped[Decimal | None] = mapped_column(Numeric(8, 2))
     length_mm: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
@@ -86,7 +87,7 @@ class Component(Base, TimestampMixin):
     rework_qty: Mapped[int] = mapped_column(Integer, default=0)
     written_off_qty: Mapped[int] = mapped_column(Integer, default=0)  # rejects chosen to be subtracted (not remade)
     delivery_date: Mapped[date | None] = mapped_column(Date)
-    priority: Mapped[int] = mapped_column(Integer, default=2)
+    priority: Mapped[int] = mapped_column(Integer, default=4)
     # v3.1: bending is decided PER PART. The workflow step is the mechanism; this flag is the requirement it implements
     # (kept in sync by services/workflow.py). bending_source: default | manual | excel | template | migrated
     bending_required: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")

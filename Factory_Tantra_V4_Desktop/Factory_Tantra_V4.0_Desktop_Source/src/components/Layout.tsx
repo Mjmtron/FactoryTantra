@@ -7,6 +7,7 @@ import { useTheme } from "@/lib/hooks";
 import { Button } from "@/components/ui";
 import { cn } from "@/lib/utils";
 import { CLIENT_VERSION } from "@/lib/api";
+import { ConnectionBanner } from "@/components/ConnectionBanner";
 
 export function Layout() {
   const { user, logout, mode, mustChangePassword } = useAuth();
@@ -38,6 +39,7 @@ export function Layout() {
             <Button variant="outline" size="sm" onClick={async () => { await logout(); go("/login"); }}><LogOut className="h-4 w-4" />Sign out</Button>
           </div>
         </header>
+        <ConnectionBanner />
         <main className="flex-1 p-4 md:p-6" id="main">
           {mustChangePassword && <div role="alert" className="mb-4 rounded-md border border-warning/50 bg-warning/10 p-3 text-sm">You are using a temporary password. <NavLink to="/settings" className="font-medium underline">Choose a new password now</NavLink>.</div>}
           <Outlet /></main>

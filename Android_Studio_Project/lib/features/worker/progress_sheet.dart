@@ -127,11 +127,14 @@ class _ProgressSheetState extends State<_ProgressSheet> {
     switch (out.status) {
       case SubmitStatus.success:
         final r = out.result as SubmitResult;
+        final messenger = ScaffoldMessenger.of(context); // kept before the sheet closes so the UNDO bar outlives it
         Navigator.of(context).pop();
-        toast(context, r.queued ? 'Saved on this phone - will sync when online' : 'Saved  +${r.xpAwarded} XP');
-        if (!r.queued) {
+        if (r.queued) {
+          toast(context, 'Saved on this phone - will sync when online');
+        } else {
           app.tick++;
           app.reloadProfile();
+          showUndoBar(messenger, app, r);
         }
       case SubmitStatus.duplicate:
         break; // a second tap while sending is ignored
@@ -251,4 +254,44 @@ class _ProgressSheetState extends State<_ProgressSheet> {
       ),
     );
   }
+}
+
+
+/// v4.3: "Saved +N XP" with an UNDO action that stays for the server's undo window (60 s). The server decides whether the
+/// undo is still safe (someone else updated, next stage started, stock used ...) and the answer is shown as it is.
+void showUndoBar(ScaffoldMessengerState messenger, AppState app, SubmitResult r) {
+  final id = r.undoLogId;
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(
+      content: Text('Saved  +${r.xpAwarded} XP'),
+      backgroundColor: Palette.surfaceHigh,
+      behavior: SnackBarBehavior.floating,
+      duration: Duration(seconds: id == null ? 4 : (r.undoSeconds > 0 ? r.undoSeconds : 60)),
+      showCloseIcon: true,
+      action: id == null
+          ? null
+          : SnackBarAction(
+              label: 'UNDO',
+              textColor: Palette.amber,
+              onPressed: () async {
+                try {
+                  await app.api.post('/tasks/updates/$id/undo');
+                  app.tick++;
+                  app.reloadProfile();
+                  messenger
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(const SnackBar(content: Text('Update undone'), behavior: SnackBarBehavior.floating));
+                } on ApiException catch (e) {
+                  messenger
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(SnackBar(content: Text(e.message), backgroundColor: Palette.red, behavior: SnackBarBehavior.floating));
+                } catch (_) {
+                  messenger
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(const SnackBar(content: Text('Could not undo - check your connection'), behavior: SnackBarBehavior.floating));
+                }
+              },
+            ),
+    ));
 }

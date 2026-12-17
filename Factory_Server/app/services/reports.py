@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.models import (Company, Component, ComponentProcess, Department, Employee, InventoryItem, InventoryTransaction,
                         Machine, MachineDowntime, Order, Process, ProductionLog, Suborder, User)
 from app.models import Process, SheetSize
+from app.services.performance import OPERATIONAL_ORDER_STATUSES
 
 
 def _rng(d_from: date | None, d_to: date | None, default_days: int):
@@ -255,9 +256,13 @@ def bottlenecks(db, d_from=None, d_to=None, company_id=None, department_id=None)
     procs = list(db.scalars(select(Process).where(Process.is_enabled.is_(True)).order_by(Process.default_sequence)))
     rows = []
     for p in procs:
-        steps = [s for s in db.scalars(select(ComponentProcess).where(
-            ComponentProcess.process_id == p.id, ComponentProcess.is_enabled.is_(True),
-            ComponentProcess.status.notin_(("completed", "cancelled")))).unique() if s.component.lifecycle != "cancelled"]
+        # v4.3: only steps of LIVE orders (open / in progress) count; removed, cancelled and completed orders never do
+        steps = [s for s in db.scalars(
+            select(ComponentProcess).join(Component, Component.id == ComponentProcess.component_id)
+            .join(Suborder, Suborder.id == Component.suborder_id).join(Order, Order.id == Suborder.order_id)
+            .where(ComponentProcess.process_id == p.id, ComponentProcess.is_enabled.is_(True),
+                   ComponentProcess.status.notin_(("completed", "cancelled")),
+                   Component.lifecycle != "cancelled", Order.status.in_(OPERATIONAL_ORDER_STATUSES))).unique()]
         if not steps:
             continue
         mins = sum(step_minutes(s) for s in steps)

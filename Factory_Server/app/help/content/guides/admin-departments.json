@@ -1,0 +1,24 @@
+{
+  "id": "admin-departments",
+  "title": "Departments",
+  "description": "Production departments.",
+  "roles": [
+    "admin",
+    "owner"
+  ],
+  "module": "departments",
+  "version": "4.0.0",
+  "tags": [
+    "department"
+  ],
+  "errors": [],
+  "related": [],
+  "tutorial": null,
+  "verification": "tested",
+  "steps": [
+    {
+      "title": "View",
+      "body": "Open **Departments** for the list of departments and their details."
+    }
+  ]
+}

@@ -38,6 +38,23 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  Future<void> _checkStatus() async {
+    final st = await context.read<AppState>().publicStatus();
+    if (!mounted) return;
+    final text = st == null
+        ? 'The server cannot be reached.\n\nCheck: is Tailscale connected on this phone? Is the factory computer on? Is the server address right (Change server)?'
+        : 'Backend: ${st['backend']}\nDatabase: ${st['database']}\nVersion: ${st['version']}'
+            '${st['database'] == 'ok' ? '' : '\n\nThe backend is running but PostgreSQL is not available. Tell the developer.'}';
+    await showDialog<void>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Server status'),
+        content: Text(text),
+        actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Close'))],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
@@ -79,6 +96,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ServerSetupScreen())),
                     child: const Text('Change server'),
                   ),
+                  TextButton(onPressed: _checkStatus, child: const Text('Check server status')),
                 ],
               ),
             ),

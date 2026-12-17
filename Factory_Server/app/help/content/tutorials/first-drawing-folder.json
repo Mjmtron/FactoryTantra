@@ -1,0 +1,27 @@
+{
+  "id": "first-drawing-folder",
+  "title": "Registering your drawing folder",
+  "roles": [
+    "admin",
+    "owner"
+  ],
+  "version": "4.0.0",
+  "steps": [
+    {
+      "title": "Browse",
+      "body": "Press Browse Drawing Library."
+    },
+    {
+      "title": "Pick the root",
+      "body": "Move into your Ref PDF folder."
+    },
+    {
+      "title": "Register and scan",
+      "body": "Press Register this folder & scan. All PDFs below it are indexed."
+    },
+    {
+      "title": "Aliases",
+      "body": "If a company has different spellings, add aliases on the Aliases tab."
+    }
+  ]
+}

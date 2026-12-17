@@ -4,7 +4,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from app.api.deps import current_user, require
 from app.core.db import get_db
-from app.models import Employee, JobTitle, JobTitleProcess, Process, User
+from app.models import Employee, EmployeeJobTitle, JobTitle, JobTitleProcess, Process, User
 from app.schemas.auth import JobTitleIn, JobTitlePatch
 from app.services.audit import audit
 
@@ -66,12 +66,31 @@ def patch_job_title(tid: int, body: JobTitlePatch, db: Session = Depends(get_db,
     return _out(db, t)
 
 
+def _blockers(db: Session, tid: int) -> dict:
+    primary = db.scalar(select(func.count()).select_from(Employee).where(Employee.job_title_id == tid)) or 0
+    secondary = db.scalar(select(func.count()).select_from(EmployeeJobTitle).where(EmployeeJobTitle.job_title_id == tid)) or 0
+    return {"employees": int(primary), "additional_titles": int(secondary)}
+
+
+@router.get("/job-titles/{tid}/deletion-check")
+def job_title_deletion_check(tid: int, db: Session = Depends(get_db, scope="function"), _=Depends(require("jobtitles.write"))):
+    """v4.3: say BEFORE deleting whether anybody still depends on a job title (history is never destroyed - deactivate instead)."""
+    t = db.get(JobTitle, tid)
+    if not t:
+        raise HTTPException(404, "Job title not found")
+    b = _blockers(db, tid)
+    can = not (b["employees"] or b["additional_titles"])
+    return {"can_delete": can, **b, "reason": "Nobody holds this title." if can else
+            f"{b['employees']} employee(s) hold it as their job title and {b['additional_titles']} as an additional title.",
+            "alternative": "" if can else "Deactivate the title instead: it keeps working for people who hold it but cannot be given to anyone new."}
+
+
 @router.delete("/job-titles/{tid}", status_code=204)
 def delete_job_title(tid: int, db: Session = Depends(get_db, scope="function"), u: User = Depends(require("jobtitles.write"))):
     t = db.get(JobTitle, tid)
     if not t:
         raise HTTPException(404, "Job title not found")
-    if db.scalar(select(func.count()).select_from(Employee).where(Employee.job_title_id == tid)):
+    if any(_blockers(db, tid).values()):
         raise HTTPException(409, "Employees still hold this title; move them first, or deactivate the title instead")
     for row in db.scalars(select(JobTitleProcess).where(JobTitleProcess.job_title_id == tid)):
         db.delete(row)

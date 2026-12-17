@@ -1,22 +1,33 @@
 """Centralised, environment-based configuration (see .env.example)."""
 from functools import lru_cache
+from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
+
+
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    # v4.1: an ABSOLUTE path next to the server code. A relative ".env" is looked up in the folder the server happens to be started
+    # from, so a service / shortcut / second copy of the server silently ignored the file that was edited (and the Drawing Vault then
+    # reported "folder browsing is not enabled" although DRAWING_ALLOWED_ROOTS was set).
+    model_config = SettingsConfigDict(env_file=str(ENV_FILE), extra="ignore")
 
     app_name: str = "Factory Tantra Server"
     database_url: str = "postgresql+psycopg://tantra:tantra_dev_pw@localhost:5432/factory_tantra"
     secret_key: str = "CHANGE_ME_IN_PRODUCTION"
     access_token_minutes: int = 30
+    # v4.3: the interactive API docs and /openapi.json hand an attacker the full map of the API and load assets from a public CDN
+    # (which also fails on an offline factory network), so they are OFF unless a developer turns them on in .env (ENABLE_API_DOCS=true).
+    enable_api_docs: bool = False
     refresh_token_days: int = 14
     storage_dir: str = "storage"
     max_upload_mb: int = 25
     allowed_upload_ext: str = ".pdf,.png,.jpg,.jpeg,.dxf,.dwg,.xlsx,.csv,.txt"
     rate_limit_login: str = "10/minute"
     rate_limit_default: str = "300/minute"
-    cors_origins: str = "*"
+    # v4.3: no wildcard. Phones do not use CORS and the desktop app is served by this server (same origin); the Vite dev server needs :5173.
+    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     # v2.2 weekly clean-up (services/retention.py). Days; 0 disables that rule. Production / stock ledgers are never touched.
     retention_enabled: bool = True
     retention_interval_days: int = 7
@@ -44,9 +55,23 @@ class Settings(BaseSettings):
     drawing_allowed_roots: str = ""   # v3.1: ';'-separated approved server directories for drawing folders. Empty = any folder an administrator names
     drawing_check_timeout_s: int = 5  # v3.1: a network share that does not answer within this time is reported "unavailable" instead of hanging
     drawing_scan_minutes: int = 30   # v3.0 background drawing-vault rescan (stat-only; unchanged files are not re-read). 0 disables.
+    allow_service_restart: bool = False   # V4.0: true ONLY when the server runs under the Windows service / supervisor that restarts it after exit
+    service_name: str = "FactoryTantra"   # V4.0: name shown in diagnostics (the installed Windows service / scheduled task)
     bcrypt_rounds: int = 12  # password hashing cost; tests lower it for speed. Keep >= 12 in production.
 
 
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+
+
+def check_secret_key(secret: str, allow_insecure: bool = False) -> None:
+    """v4.3 startup guard: the login-token signing key must be a real secret. Anybody who knows it can forge a token for any
+    account, so a placeholder or short key stops the server instead of silently running. (run_server.py generates a random key when it
+    creates .env; this catches a service / Docker / direct uvicorn start that skipped that step.)"""
+    if allow_insecure:
+        return
+    if "CHANGE_ME" in secret or len(secret) < 32:
+        raise RuntimeError("SECRET_KEY in .env is missing, a placeholder or shorter than 32 characters, so the server will not start. "
+                           "Run  python run_server.py  once (it creates a random key), or set SECRET_KEY to a long random value. "
+                           "Never reuse a key from another installation.")

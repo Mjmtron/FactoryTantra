@@ -3,15 +3,18 @@
  *   - the refresh token is an HttpOnly, SameSite=Strict cookie that JavaScript can never read;
  *   - the short-lived access token lives only in memory (a page reload re-obtains it from the cookie);
  *   - every cookie-using call carries X-Tantra-Web: 1, which a cross-site request cannot set (CSRF defence). */
-export const CLIENT_VERSION = "4.0.0";
+export const CLIENT_VERSION = "4.3.0";
 
 export class ApiError extends Error {
   status: number;
   requestId?: string;
-  constructor(status: number, message: string, requestId?: string) {
+  /** The parsed JSON error body (FastAPI puts structured details under `detail`). */
+  data?: any;
+  constructor(status: number, message: string, requestId?: string, data?: any) {
     super(message);
     this.status = status;
     this.requestId = requestId;
+    this.data = data;
   }
 }
 
@@ -28,6 +31,7 @@ const baseHeaders = (): Record<string, string> => ({ "X-Client-Platform": "deskt
 function detailText(body: any, fallback: string): string {
   const d = body?.detail;
   if (typeof d === "string") return d;
+  if (d && typeof d === "object" && !Array.isArray(d) && typeof d.message === "string") return d.message;
   if (Array.isArray(d)) return d.map((x) => `${(x.loc || []).slice(1).join(".") || "input"}: ${x.msg}`).join("; ");
   return fallback;
 }
@@ -74,7 +78,7 @@ export async function api<T = any>(path: string, opts: Opts = {}): Promise<T> {
     let body: any = null;
     try { body = await r.json(); } catch { /* not JSON */ }
     const msg = detailText(body, r.status >= 500 ? "The server hit an error." : `Request failed (${r.status})`);
-    throw new ApiError(r.status, msg, body?.request_id || rid);
+    throw new ApiError(r.status, msg, body?.request_id || rid, body);
   }
   if (opts.raw) return r as unknown as T;
   if (r.status === 204) return undefined as T;

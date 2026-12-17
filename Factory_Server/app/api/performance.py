@@ -7,6 +7,7 @@ from app.api.deps import current_user, has, require
 from app.core.db import get_db
 from app.models import Achievement, User, UserAchievement
 from app.services import intelligence, performance as perf
+from app.core.permissions import NON_FLOOR_ROLES
 
 router = APIRouter(tags=["performance"])
 
@@ -17,7 +18,7 @@ def _days(d: int) -> int:
 
 @router.get("/performance/me")
 def my_performance(days: int = 30, db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)):
-    if user.role.name == "owner":
+    if user.is_non_floor:
         raise HTTPException(404, "The owner has no performance record")
     return perf.user_performance(db, user.id, _days(days))
 

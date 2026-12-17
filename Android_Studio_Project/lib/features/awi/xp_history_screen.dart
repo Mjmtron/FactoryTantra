@@ -7,6 +7,7 @@ import '../../core/v23/v23_api.dart';
 import '../../state/app_state.dart';
 import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
+import 'pending_order_xp_card.dart';
 
 /// Where XP came from and why. Shows Earned / Pending / Bonus and every ledger movement with its reason.
 /// [userId] null = my own history; managers can open someone else's.
@@ -37,6 +38,7 @@ class XpHistoryScreen extends StatelessWidget {
                 StatTile(label: 'Counts toward level', value: '${asInt(b['total'])}', color: Palette.teal, icon: Icons.trending_up),
               ]),
               const SizedBox(height: 8),
+              if (userId == null) const PendingOrderXpCard(),
               const Padding(
                 padding: EdgeInsets.symmetric(horizontal: 4, vertical: 6),
                 child: Text(

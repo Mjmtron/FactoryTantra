@@ -119,73 +119,179 @@ class NotificationsScreen extends StatelessWidget {
           }
           return list;
         },
-        builder: (context, items, refresh) {
-          Widget header() => Padding(
-            padding: const EdgeInsets.only(bottom: 4),
-            child: Wrap(
-              alignment: WrapAlignment.end,
-              spacing: 4,
-              children: [
-                if (app.can('notifications.send'))
-                  TextButton.icon(
-                    icon: const Icon(Icons.outbox),
-                    label: const Text('Sent'),
-                    onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SentMessagesScreen())),
-                  ),
-                if (items.any((e) => e.isRead))
-                  TextButton.icon(
-                    icon: const Icon(Icons.delete_sweep_outlined),
-                    label: const Text('Clear read'),
-                    onPressed: () async {
-                      if (!await confirmDialog(context, 'Clear read notifications?', 'Only your own read notifications are deleted.', ok: 'Clear')) return;
-                      if (!context.mounted) return;
-                      await runGuarded(context, () async {
-                        await app.api.post('/notifications/clear', {'read_only': true});
-                        await app.refreshUnread();
-                        await refresh();
-                      }, success: 'Cleared');
-                    },
-                  ),
-                if (items.any((e) => !e.isRead))
-                  TextButton.icon(
-                    icon: const Icon(Icons.done_all),
-                    label: const Text('Mark all read'),
-                    onPressed: () async {
-                      await runGuarded(context, () async {
-                        await app.api.post('/notifications/read-all');
-                        await app.refreshUnread();
-                        await refresh();
-                      });
-                    },
-                  ),
-              ],
+        builder: (context, items, refresh) => _NotificationList(items: items, refresh: refresh),
+      ),
+    );
+  }
+}
+
+
+/// My notifications with multi-select (V4.2): long-press or press SELECT, tick several, then mark read / unread / delete in one go.
+/// Only my own copies are touched on the server; deleting never touches the order, task or message the notification was about.
+class _NotificationList extends StatefulWidget {
+  const _NotificationList({required this.items, required this.refresh});
+  final List<NotificationItem> items;
+  final Future<void> Function() refresh;
+
+  @override
+  State<_NotificationList> createState() => _NotificationListState();
+}
+
+class _NotificationListState extends State<_NotificationList> {
+  final Set<int> _selected = <int>{};
+  bool _selecting = false;
+
+  @override
+  void didUpdateWidget(covariant _NotificationList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final ids = widget.items.map((e) => e.id).toSet();
+    _selected.removeWhere((id) => !ids.contains(id));
+  }
+
+  void _toggle(int id) {
+    setState(() {
+      if (!_selected.remove(id)) _selected.add(id);
+    });
+  }
+
+  void _stopSelecting() {
+    setState(() {
+      _selecting = false;
+      _selected.clear();
+    });
+  }
+
+  Future<void> _bulk(String action) async {
+    final app = context.read<AppState>();
+    final ids = _selected.toList();
+    if (ids.isEmpty) return;
+    if (action == 'delete') {
+      final sure = await confirmDialog(context, 'Delete ${ids.length} notification(s)?',
+          'Only your own copies are deleted. Orders, tasks and messages are not touched.', ok: 'Delete');
+      if (!sure || !mounted) return;
+    }
+    final ok = await runGuarded(context, () async {
+      await app.api.post('/notifications/bulk', {'action': action, 'ids': ids});
+      await app.refreshUnread();
+      await widget.refresh();
+    }, success: action == 'delete' ? 'Deleted' : (action == 'read' ? 'Marked read' : 'Marked unread'));
+    if (ok && mounted) _stopSelecting();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.read<AppState>();
+    final items = widget.items;
+    final refresh = widget.refresh;
+
+    Widget header() {
+      if (_selecting) {
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Wrap(
+            alignment: WrapAlignment.end,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 4,
+            children: [
+              Text('${_selected.length} selected', style: const TextStyle(fontWeight: FontWeight.w700)),
+              TextButton(
+                onPressed: () => setState(() {
+                  if (_selected.length == items.length) {
+                    _selected.clear();
+                  } else {
+                    _selected.addAll(items.map((e) => e.id));
+                  }
+                }),
+                child: Text(_selected.length == items.length ? 'None' : 'All'),
+              ),
+              TextButton.icon(icon: const Icon(Icons.done, size: 18), label: const Text('Read'), onPressed: _selected.isEmpty ? null : () => _bulk('read')),
+              TextButton.icon(icon: const Icon(Icons.mark_email_unread_outlined, size: 18), label: const Text('Unread'), onPressed: _selected.isEmpty ? null : () => _bulk('unread')),
+              TextButton.icon(icon: const Icon(Icons.delete_outline, size: 18), label: const Text('Delete'), onPressed: _selected.isEmpty ? null : () => _bulk('delete')),
+              TextButton(onPressed: _stopSelecting, child: const Text('Cancel')),
+            ],
+          ),
+        );
+      }
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 4),
+        child: Wrap(
+          alignment: WrapAlignment.end,
+          spacing: 4,
+          children: [
+            if (app.can('notifications.send'))
+              TextButton.icon(
+                icon: const Icon(Icons.outbox),
+                label: const Text('Sent'),
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SentMessagesScreen())),
+              ),
+            if (items.isNotEmpty)
+              TextButton.icon(
+                icon: const Icon(Icons.checklist),
+                label: const Text('Select'),
+                onPressed: () => setState(() => _selecting = true),
+              ),
+            if (items.any((e) => e.isRead))
+              TextButton.icon(
+                icon: const Icon(Icons.delete_sweep_outlined),
+                label: const Text('Clear read'),
+                onPressed: () async {
+                  if (!await confirmDialog(context, 'Clear read notifications?', 'Only your own read notifications are deleted.', ok: 'Clear')) return;
+                  if (!context.mounted) return;
+                  await runGuarded(context, () async {
+                    await app.api.post('/notifications/clear', {'read_only': true});
+                    await app.refreshUnread();
+                    await refresh();
+                  }, success: 'Cleared');
+                },
+              ),
+            if (items.any((e) => !e.isRead))
+              TextButton.icon(
+                icon: const Icon(Icons.done_all),
+                label: const Text('Mark all read'),
+                onPressed: () async {
+                  await runGuarded(context, () async {
+                    await app.api.post('/notifications/read-all');
+                    await app.refreshUnread();
+                    await refresh();
+                  });
+                },
+              ),
+          ],
+        ),
+      );
+    }
+
+    if (items.isEmpty) {
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 90),
+        children: [header(), const SizedBox(height: 240, child: EmptyState('No notifications yet.', icon: Icons.notifications_none))],
+      );
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 90),
+      itemCount: items.length + 1,
+      separatorBuilder: (_, __) => const SizedBox(height: 8),
+      itemBuilder: (context, i) {
+        if (i == 0) return header();
+        final n = items[i - 1];
+        final picked = _selected.contains(n.id);
+        return Card(
+          shape: picked ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: Palette.amber, width: 2)) : null,
+          child: ListTile(
+            leading: _selecting
+                ? Checkbox(value: picked, onChanged: (_) => _toggle(n.id))
+                : Icon(_icon(n.kind), color: n.isRead ? Palette.muted : Palette.amber),
+            title: Text(n.title, maxLines: 2, overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontWeight: n.isRead ? FontWeight.w500 : FontWeight.w800)),
+            subtitle: Text(
+              [
+                if (n.body.isNotEmpty) n.body,
+                if (n.createdAt != null) DateFormat('d MMM HH:mm').format(n.createdAt!.toLocal()) + (n.edited ? '  (edited)' : ''),
+              ].join('\n'),
             ),
-          );
-          if (items.isEmpty) {
-            return ListView(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 90),
-              children: [header(), const SizedBox(height: 240, child: EmptyState('No notifications yet.', icon: Icons.notifications_none))],
-            );
-          }
-          return ListView.separated(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 90),
-            itemCount: items.length + 1,
-            separatorBuilder: (_, __) => const SizedBox(height: 8),
-            itemBuilder: (context, i) {
-              if (i == 0) return header();
-              final n = items[i - 1];
-              return Card(
-                child: ListTile(
-                  leading: Icon(_icon(n.kind), color: n.isRead ? Palette.muted : Palette.amber),
-                  title: Text(n.title, maxLines: 2, overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontWeight: n.isRead ? FontWeight.w500 : FontWeight.w800)),
-                  subtitle: Text(
-                    [
-                      if (n.body.isNotEmpty) n.body,
-                      if (n.createdAt != null) DateFormat('d MMM HH:mm').format(n.createdAt!.toLocal()) + (n.edited ? '  (edited)' : ''),
-                    ].join('\n'),
-                  ),
-                  trailing: IconButton(
+            trailing: _selecting
+                ? null
+                : IconButton(
                     tooltip: 'Delete',
                     icon: const Icon(Icons.delete_outline, size: 20),
                     onPressed: () async {
@@ -196,22 +302,27 @@ class NotificationsScreen extends StatelessWidget {
                       });
                     },
                   ),
-                  isThreeLine: n.body.isNotEmpty,
-                  onTap: n.isRead
-                      ? null
-                      : () async {
-                          await runGuarded(context, () async {
-                            await app.api.post('/notifications/${n.id}/read');
-                            await app.refreshUnread();
-                            await refresh();
-                          });
-                        },
-                ),
-              );
-            },
-          );
-        },
-      ),
+            isThreeLine: n.body.isNotEmpty,
+            onLongPress: _selecting
+                ? null
+                : () => setState(() {
+                      _selecting = true;
+                      _selected.add(n.id);
+                    }),
+            onTap: _selecting
+                ? () => _toggle(n.id)
+                : (n.isRead
+                    ? null
+                    : () async {
+                        await runGuarded(context, () async {
+                          await app.api.post('/notifications/${n.id}/read');
+                          await app.refreshUnread();
+                          await refresh();
+                        });
+                      }),
+          ),
+        );
+      },
     );
   }
 }

@@ -29,7 +29,7 @@ def _since(days: int) -> datetime:
 def _open_steps(db: Session) -> list[ComponentProcess]:
     q = (select(ComponentProcess).join(Component).join(Suborder).join(Order)
          .where(ComponentProcess.is_enabled.is_(True), ComponentProcess.status.notin_(perf.CLOSED),
-                Order.status.in_(["open", "in_progress"])))
+                Order.status.in_(perf.OPERATIONAL_ORDER_STATUSES)))
     return list(db.scalars(q).unique())
 
 
@@ -41,7 +41,7 @@ def _deadline(s: ComponentProcess):
 def process_rates(db: Session, days: int = 30) -> dict:
     """{process_id: {name, pieces, output_days, per_day, per_week, sufficient}} from real output days."""
     procs = {p.id: p for p in db.scalars(select(Process))}
-    rows = perf.effective_rows(db, _since(days))
+    rows = perf.effective_rows(db, _since(days), exclude_removed_orders=True)
     pieces, dates = defaultdict(int), defaultdict(set)
     for r in rows:
         if r["good"] > 0:
@@ -317,6 +317,12 @@ def order_profit(db: Session, order: Order) -> dict:
         res["margin_pct_actual"] = round(float((price - a_tot) / price * 100), 1) if price else None
     if price is not None and (actual or est):
         res["contribution_if_estimates_used"] = _money(price - a_tot - e_tot)
+    # v4.1 cost variance = actual - estimate, ONLY where both exist (a missing side is never treated as zero). Positive = over estimate.
+    both = [k for k in actual if k in est]
+    res["variance_by_kind"] = {k: _money(actual[k] - est[k]) for k in both}
+    res["variance_total"] = _money(sum((actual[k] - est[k] for k in both), Decimal(0))) if both else None   # matched types only: a missing estimate is NOT zero
+    res["variance_note"] = ("Compared only for cost types that have BOTH an estimate and an actual entry." if both else
+                            "No cost type has both an estimate and an actual entry yet, so no variance can be shown.")
     res["complete"] = not missing
     return res
 

@@ -1,0 +1,33 @@
+{
+  "id": "employee-guide",
+  "title": "Employee Guide: start here",
+  "description": "Simple steps for your daily work.",
+  "roles": [
+    "employee"
+  ],
+  "module": "overview",
+  "version": "4.0.0",
+  "tags": [
+    "start",
+    "employee",
+    "worker"
+  ],
+  "errors": [],
+  "related": [
+    "employee-login",
+    "employee-my-work",
+    "employee-offline"
+  ],
+  "tutorial": null,
+  "verification": "source-reviewed",
+  "steps": [
+    {
+      "title": "Your job in the app",
+      "body": "See the work given to you, do it, tell the app how many pieces you finished, and tell your supervisor about any problem."
+    },
+    {
+      "title": "Where to start",
+      "body": "After you sign in you land on **My Work**. Your tasks are listed there."
+    }
+  ]
+}

@@ -133,7 +133,7 @@ def test_E_delete_main_order_removes_everything_it_owns(client, H):
     keep_o, _, keep_c = mk_order(client, H, number="2002", parts=2, bending=[True, False])      # an unrelated order must survive
     o, s, comps = mk_order(client, H, number="1001", parts=4, bending=[True, False, True, False])
     before = {t: count(t) for t in OWNED}
-    r = client.delete(f"/orders/{o['id']}", headers=H["admin"]).json()
+    r = client.delete(f"/orders/{o['id']}?permanent=true", headers=H["admin"]).json()
     assert r["deleted"] is True and r["removed"] == {"suborders": 1, "parts": 4, "workflow_steps": r["removed"]["workflow_steps"]}
     assert count("orders") == 1 and count("suborders") == 1 and count("components") == 2
     with engine.begin() as c:
@@ -184,7 +184,7 @@ def test_F_create_delete_create_repeatedly(client, H):
         assert o["id"] not in seen_ids and s["id"] not in seen_ids or True
         seen_ids.add(o["id"])
         assert client.put(f"/components/{comps[1]['id']}/bending", headers=H["admin"], json={"required": True}).status_code == 200
-        assert client.delete(f"/orders/{o['id']}", headers=H["admin"]).json()["deleted"] is True
+        assert client.delete(f"/orders/{o['id']}?permanent=true", headers=H["admin"]).json()["deleted"] is True
         assert count("orders") == 0 and count("suborders") == 0 and count("components") == 0 and count("workflow_history") == 0
     assert len(seen_ids) == 5        # database-generated ids are never reused
 

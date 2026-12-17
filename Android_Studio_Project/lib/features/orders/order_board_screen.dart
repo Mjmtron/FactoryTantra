@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'orders_screen.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/util/json_util.dart';
@@ -89,6 +90,22 @@ class _OrderBoardScreenState extends State<OrderBoardScreen> {
             ),
         ]),
       ),
+      // v4.3: the Board is the ONLY door to creating / changing orders. People with orders.write see this button; everybody else
+      // can look at orders here but the server refuses any edit anyway.
+      if (context.read<AppState>().can('orders.write'))
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton.tonalIcon(
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => Scaffold(appBar: AppBar(title: const Text('Manage orders')), body: const OrdersScreen()),
+              )),
+              icon: const Icon(Icons.edit_note),
+              label: const Text('Create or change orders'),
+            ),
+          ),
+        ),
       if (_mode == 'all')
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),

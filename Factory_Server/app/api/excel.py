@@ -168,6 +168,7 @@ class BulkChanges(BaseModel):
     sheet_width_mm: float | None = Field(default=None, gt=0)
     drawing_number: str | None = Field(default=None, max_length=100)
     drawing_revision: str | None = Field(default=None, max_length=30)
+    pdf_name: str | None = Field(default=None, max_length=300)
     description: str | None = Field(default=None, max_length=1000)
 
 

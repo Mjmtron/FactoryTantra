@@ -9,6 +9,11 @@ extension V21Api on ApiClient {
   // ---- tasks: self-assignment ----
   Future<List<Map<String, dynamic>>> availableTasks() async => asMapList(await get('/tasks/available'));
   Future<Map<String, dynamic>> claimTask(int taskId) async => (await post('/tasks/$taskId/claim')) as Map<String, dynamic>;
+  // ---- v4.1 shared department work (the server decides who may join / share; joining can never be undone) ----
+  Future<List<Map<String, dynamic>>> taskParticipants(int taskId) async => asMapList(await get('/tasks/$taskId/participants'));
+  Future<List<Map<String, dynamic>>> taskLogs(int taskId) async => asMapList(await get('/tasks/$taskId/logs'));
+  Future<List<Map<String, dynamic>>> taskColleagues(int taskId) async => asMapList(await get('/tasks/$taskId/colleagues'));
+  Future<void> shareTask(int taskId, int userId) async => post('/tasks/$taskId/share', {'user_id': userId});
   Future<void> setAvailability(int userId, String availability) async =>
       put('/users/$userId/availability', {'availability': availability});
 

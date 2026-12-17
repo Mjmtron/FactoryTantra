@@ -110,11 +110,12 @@ def test_matching_never_silently_chooses(client, H, F, tmp_path):
     client.post("/drawings/scan", headers=H["admin"])
     a = client.get(f"/drawings/orders/{F['order']['id']}/availability", headers=H["admin"]).json()
     st = {p["part"]: p for p in a["parts"]}
-    assert st["DWG-001"]["state"] == "unique_match_available" and st["DWG-002"]["state"] == "choose" and st["DWG-003"]["state"] == "no_drawing_found"
-    assert len(st["DWG-002"]["candidates"]) == 2 and a["problems"] == 3 and a["ok"] == 0
+    # V4.2: an exact, unique match inside the ORDER'S OWN folder is linked automatically; the ambiguous one is never chosen silently
+    assert st["DWG-001"]["state"] == "ok" and st["DWG-002"]["state"] == "choose" and st["DWG-003"]["state"] == "no_drawing_found"
+    assert len(st["DWG-002"]["candidates"]) == 2 and a["problems"] == 2 and a["ok"] == 1
     assert any("DWG-003" in w for w in a["warnings"])
     r = client.post(f"/drawings/orders/{F['order']['id']}/link-unique", headers=H["admin"]).json()
-    assert len(r["linked"]) == 1 and len(r["needs_admin_choice"]) == 2                 # only the certain one was linked
+    assert len(r["linked"]) == 0 and len(r["needs_admin_choice"]) == 2                 # nothing left that is certain
     a = client.get(f"/drawings/orders/{F['order']['id']}/availability", headers=H["admin"]).json()
     assert a["ok"] == 1 and {p["part"]: p["state"] for p in a["parts"]}["DWG-002"] == "choose"
 
@@ -128,7 +129,11 @@ def test_order_folder_breaks_ties_between_identical_names(client, H, F, tmp_path
     client.post("/drawings/scan", headers=H["admin"])
     a = client.get(f"/drawings/orders/{F['order']['id']}/availability", headers=H["admin"]).json()
     p1 = next(p for p in a["parts"] if p["part"] == "DWG-001")
-    assert p1["state"] == "unique_match_available" and p1["candidates"][0]["in_order_folder"] is True
+    assert p1["state"] == "ok"        # V4.2: linked automatically - and to the copy in THIS order's folder, not the archive copy
+    files = {f["id"]: f for f in client.get("/drawings", headers=H["admin"]).json()}
+    m = client.get(f"/drawings/orders/{F['order']['id']}/manifest", headers=H["admin"]).json()
+    row = next(r for r in m["rows"] if r["drawing_number"] == "DWG-001")
+    assert row["state"] == "linked" and files[row["linked"]["drawing_file_id"]]["folder_id"] == fid
 
 
 def test_workers_never_see_server_paths(client, H, F, tmp_path):

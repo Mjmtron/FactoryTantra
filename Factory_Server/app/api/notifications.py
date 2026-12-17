@@ -40,12 +40,20 @@ def n_out(n: Notification) -> dict:
 
 
 @router.get("/notifications")
-def list_notifications(unread_only: bool = False, limit: int = 100, db: Session = Depends(get_db, scope="function"),
-                       user: User = Depends(current_user)):
-    q = select(Notification).where(Notification.user_id == user.id).order_by(Notification.id.desc()).limit(min(limit, 500))
-    if unread_only:
-        q = q.where(Notification.is_read.is_(False))
-    return [n_out(n) for n in db.scalars(q)]
+def list_notifications(unread_only: bool = False, limit: int = 100, kind: str = "", q: str = "", read: bool | None = None,
+                       db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)):
+    """My notifications. v4.1 filters: kind, read (true/false), q (title/body contains, case-insensitive)."""
+    stmt = select(Notification).where(Notification.user_id == user.id).order_by(Notification.id.desc()).limit(min(limit, 500))
+    if unread_only or read is False:
+        stmt = stmt.where(Notification.is_read.is_(False))
+    elif read is True:
+        stmt = stmt.where(Notification.is_read.is_(True))
+    if kind:
+        stmt = stmt.where(Notification.kind == kind)
+    for w in q.split():
+        pat = "%" + w.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        stmt = stmt.where(Notification.title.ilike(pat, escape="\\") | Notification.body.ilike(pat, escape="\\"))
+    return [n_out(n) for n in db.scalars(stmt)]
 
 
 @router.post("/notifications/{nid}/read", status_code=204)
@@ -54,6 +62,33 @@ def mark_read(nid: int, db: Session = Depends(get_db, scope="function"), user: U
     if not n or n.user_id != user.id:
         raise HTTPException(404, "Notification not found")
     n.is_read = True
+
+
+@router.post("/notifications/{nid}/unread", status_code=204)
+def mark_unread(nid: int, db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)):
+    n = db.get(Notification, nid)
+    if not n or n.user_id != user.id:
+        raise HTTPException(404, "Notification not found")
+    n.is_read = False
+
+
+class BulkIn(BaseModel):
+    action: str = Field(pattern="^(read|unread|delete)$")
+    ids: list[int] = Field(min_length=1, max_length=500)
+
+
+@router.post("/notifications/bulk")
+def bulk_notifications(body: BulkIn, db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)):
+    """v4.1: act on several of MY notifications at once. Only my own copies are touched; deleting a notification never touches the
+    order / task / message it was about. Ids that are not mine are ignored (and counted), never an error that reveals them."""
+    mine = list(db.scalars(select(Notification.id).where(Notification.user_id == user.id, Notification.id.in_(set(body.ids)))))
+    if mine:
+        if body.action == "delete":
+            db.execute(delete(Notification).where(Notification.user_id == user.id, Notification.id.in_(mine)).execution_options(synchronize_session=False))
+        else:
+            db.execute(update(Notification).where(Notification.user_id == user.id, Notification.id.in_(mine))
+                       .values(is_read=body.action == "read").execution_options(synchronize_session=False))
+    return {"action": body.action, "changed": len(mine), "ignored": len(set(body.ids)) - len(mine)}
 
 
 @router.post("/notifications/read-all")

@@ -1,0 +1,44 @@
+{
+  "id": "owner-remote-access",
+  "title": "Opening Factory Tantra from outside the factory",
+  "description": "Tailscale and sign-in explained.",
+  "roles": [
+    "owner",
+    "admin",
+    "developer"
+  ],
+  "module": "network",
+  "version": "4.0.0",
+  "tags": [
+    "tailscale",
+    "remote",
+    "vpn",
+    "cannot connect"
+  ],
+  "errors": [
+    "Cannot reach the server"
+  ],
+  "related": [
+    "developer-guide"
+  ],
+  "tutorial": null,
+  "verification": "tested",
+  "steps": [
+    {
+      "title": "Install Tailscale once",
+      "body": "Install Tailscale on your computer or phone and sign in to the same Tailscale account (tailnet) as the factory server."
+    },
+    {
+      "title": "Open the address",
+      "body": "In Chrome or Edge open the address your developer gave you (the server's Tailscale name or IP, followed by `/desktop/`). You do not install anything else."
+    },
+    {
+      "title": "Two separate locks",
+      "body": "**Tailscale** decides whether your device can reach the server. **Your Factory Tantra login** decides what you may see. A device on Tailscale is never signed in automatically."
+    },
+    {
+      "title": "If it does not open",
+      "body": "Check that Tailscale shows *Connected* on your device, that the factory computer is switched on and online, then try again. If it still fails tell the developer: the server may be off."
+    }
+  ]
+}

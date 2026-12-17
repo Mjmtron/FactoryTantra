@@ -6,6 +6,9 @@ import '../auth/server_setup_screen.dart';
 import '../reports/reports_screen.dart';
 import 'leaderboard_screen.dart';
 import 'sync_status_screen.dart';
+import '../developer/developer_screen.dart';
+import '../help/help_screen.dart';
+import '../../core/v4/roles.dart';
 import 'workflow_screen.dart';
 import '../orders/scan_screen.dart';
 import '../owner/system_health_screen.dart';
@@ -27,6 +30,7 @@ class MoreMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = context.read<AppState>();
     void open(Widget w) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => w));
+    final devOnly = isDeveloperOnly(app.can);
     return PopupMenuButton<String>(
       onSelected: (v) async {
         switch (v) {
@@ -60,6 +64,10 @@ class MoreMenu extends StatelessWidget {
             open(const ScanScreen());
           case 'health':
             open(const SystemHealthScreen());
+          case 'help':
+            open(const HelpScreen());
+          case 'developer':
+            open(Scaffold(appBar: AppBar(title: const Text('Developer Console')), body: const DeveloperScreen()));
           case 'sync':
             open(const SyncStatusScreen());
           case 'server':
@@ -85,21 +93,27 @@ class MoreMenu extends StatelessWidget {
         }
       },
       itemBuilder: (_) => [
-        const PopupMenuItem(
-          value: 'leaderboard',
-          child: ListTile(leading: Icon(Icons.leaderboard), title: Text('Leaderboard')),
-        ),
-        const PopupMenuItem(
-          value: 'profile',
-          child: ListTile(leading: Icon(Icons.badge), title: Text('My profile')),
-        ),
-        if (!app.can('dashboard.owner')) ...[
+        if (!devOnly) ...[
+          const PopupMenuItem(
+            value: 'leaderboard',
+            child: ListTile(leading: Icon(Icons.leaderboard), title: Text('Leaderboard')),
+          ),
+          const PopupMenuItem(
+            value: 'profile',
+            child: ListTile(leading: Icon(Icons.badge), title: Text('My profile')),
+          ),
+        ],
+        // V4.0: an account that holds developer permissions besides business ones reaches the console from here
+        if (hasAnyDev(app.can) && !devOnly)
+          const PopupMenuItem(value: 'developer', child: ListTile(leading: Icon(Icons.terminal), title: Text('Developer Console'))),
+        if (!app.can('dashboard.owner') && !devOnly) ...[
           const PopupMenuItem(value: 'myxp', child: ListTile(leading: Icon(Icons.bolt), title: Text('My XP'))),
           const PopupMenuItem(value: 'myentries', child: ListTile(leading: Icon(Icons.edit_note), title: Text('My entries / corrections'))),
           const PopupMenuItem(value: 'myskills', child: ListTile(leading: Icon(Icons.build_circle_outlined), title: Text('My skills'))),
           const PopupMenuItem(value: 'myperf', child: ListTile(leading: Icon(Icons.insights), title: Text('My performance'))),
         ],
-        const PopupMenuItem(value: 'achievements', child: ListTile(leading: Icon(Icons.emoji_events_outlined), title: Text('Achievements'))),
+        if (!devOnly)
+          const PopupMenuItem(value: 'achievements', child: ListTile(leading: Icon(Icons.emoji_events_outlined), title: Text('Achievements'))),
         if (app.can('production.correct'))
           const PopupMenuItem(value: 'corrections', child: ListTile(leading: Icon(Icons.rule), title: Text('Corrections & flags'))),
         if (app.can('dashboard.owner'))
@@ -121,15 +135,20 @@ class MoreMenu extends StatelessWidget {
             value: 'reports',
             child: ListTile(leading: Icon(Icons.assessment_outlined), title: Text('Reports')),
           ),
-        const PopupMenuItem(
-          value: 'scan',
-          child: ListTile(leading: Icon(Icons.qr_code_scanner), title: Text('Scan component QR')),
-        ),
+        if (!devOnly)
+          const PopupMenuItem(
+            value: 'scan',
+            child: ListTile(leading: Icon(Icons.qr_code_scanner), title: Text('Scan component QR')),
+          ),
         if (app.can('system.configure'))
           const PopupMenuItem(
             value: 'health',
             child: ListTile(leading: Icon(Icons.monitor_heart_outlined), title: Text('System health')),
           ),
+        const PopupMenuItem(
+          value: 'help',
+          child: ListTile(leading: Icon(Icons.help_outline), title: Text('Help')),
+        ),
         const PopupMenuItem(
           value: 'sync',
           child: ListTile(leading: Icon(Icons.sync), title: Text('Sync status')),

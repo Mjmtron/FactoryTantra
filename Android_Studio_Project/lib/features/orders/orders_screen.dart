@@ -13,11 +13,14 @@ import '../../core/util/json_util.dart';
 import '../../state/app_state.dart';
 import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
+import 'company_screen.dart';
 import 'excel_sync_screen.dart';
 import 'order_detail_screen.dart';
 
 class OrdersScreen extends StatefulWidget {
-  const OrdersScreen({super.key});
+  const OrdersScreen({super.key, this.startNew = false});
+  /// Opens the New Order form at once (Home > PLACE ORDER).
+  final bool startNew;
   @override
   State<OrdersScreen> createState() => _OrdersScreenState();
 }
@@ -26,15 +29,18 @@ class _OrdersScreenState extends State<OrdersScreen> {
   String _search = '';
   String _status = '';
 
+  @override
+  void initState() {
+    super.initState();
+    if (widget.startNew) WidgetsBinding.instance.addPostFrameCallback((_) => _newOrder());
+  }
+
   Future<void> _newOrder() async {
     final app = context.read<AppState>();
-    final companies = asMapList(await app.api.get('/companies'));
-    if (!mounted) return;
     final number = TextEditingController();
-    final newCompany = TextEditingController();
-    int? companyId = companies.isEmpty ? null : asInt(companies.first['id']);
+    Map<String, dynamic>? company;
     DateTime? due;
-    int priority = 2;
+    int priority = 4; // lowest by default; higher priority is a deliberate choice
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => StatefulBuilder(
@@ -45,20 +51,15 @@ class _OrdersScreenState extends State<OrdersScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Field('Order number', number),
-                DropdownButtonFormField<int>(isExpanded: true, 
-                  initialValue: companyId,
-                  decoration: const InputDecoration(labelText: 'Company'),
-                  items: [
-                    for (final co in companies)
-                      DropdownMenuItem(value: asInt(co['id']), child: Text(asStr(co['name']))),
-                    const DropdownMenuItem(value: -1, child: Text('+ New company...')),
-                  ],
-                  onChanged: (v) => set(() => companyId = v),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.business),
+                  label: Text(company == null ? 'Choose company' : asStr(company!['name'])),
+                  onPressed: () async {
+                    final co = await Navigator.of(c).push<Map<String, dynamic>>(
+                        MaterialPageRoute(builder: (_) => const CompanyScreen(pick: true)));
+                    if (co != null) set(() => company = co);
+                  },
                 ),
-                if (companyId == -1 || companies.isEmpty) ...[
-                  const SizedBox(height: 10),
-                  Field('New company name', newCompany),
-                ],
                 const SizedBox(height: 10),
                 OutlinedButton.icon(
                   icon: const Icon(Icons.event),
@@ -79,6 +80,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                     ButtonSegment(value: 1, label: Text('Urgent')),
                     ButtonSegment(value: 2, label: Text('High')),
                     ButtonSegment(value: 3, label: Text('Normal')),
+                    ButtonSegment(value: 4, label: Text('Low')),
                   ],
                   selected: {priority},
                   onSelectionChanged: (v) => set(() => priority = v.first),
@@ -88,21 +90,27 @@ class _OrdersScreenState extends State<OrdersScreen> {
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Create')),
+            FilledButton(
+              // stays open until the required fields are filled, so nothing typed is lost
+              onPressed: () {
+                if (company != null && number.text.trim().isNotEmpty) {
+                  Navigator.pop(c, true);
+                } else {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Enter the order number and choose a company')));
+                }
+              },
+              child: const Text('Create'),
+            ),
           ],
         ),
       ),
     );
     if (ok != true || !mounted || number.text.trim().isEmpty) return;
     await runGuarded(context, () async {
-      var cid = companyId;
-      if (cid == null || cid == -1) {
-        final co = await app.api.post('/companies', {'name': newCompany.text.trim()}) as Map<String, dynamic>;
-        cid = asInt(co['id']);
-      }
       final o = await app.api.post('/orders', {
         'order_number': number.text.trim(),
-        'company_id': cid,
+        'company_id': asInt(company!['id']),
         'priority': priority,
         if (due != null) 'expected_delivery': due!.toIso8601String().substring(0, 10),
       }) as Map<String, dynamic>;
@@ -268,7 +276,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _newOrder,
         icon: const Icon(Icons.add),
-        label: const Text('NEW ORDER'),
+        label: const Text('PLACE ORDER'),
       ),
       body: Column(
         children: [
@@ -297,6 +305,22 @@ class _OrdersScreenState extends State<OrdersScreen> {
                       PopupMenuItem(value: s, child: Text(s.isEmpty ? 'All' : statusLabel(s))),
                   ],
                 ),
+                if (app.can('orders.write'))
+                  IconButton(
+                    tooltip: 'Companies',
+                    icon: const Icon(Icons.business),
+                    onPressed: () => Navigator.of(context)
+                        .push(MaterialPageRoute(builder: (_) => const CompanyScreen()))
+                        .then((_) => setState(() => app.tick++)),
+                  ),
+                if (app.can('orders.write'))
+                  IconButton(
+                    tooltip: 'Order bin',
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: () => Navigator.of(context)
+                        .push(MaterialPageRoute(builder: (_) => const OrderBinScreen()))
+                        .then((_) => setState(() => app.tick++)),
+                  ),
                 if (app.can('orders.import'))
                   PopupMenuButton<String>(
                     tooltip: 'Excel / CSV',
@@ -331,7 +355,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
               ),
               builder: (context, orders, refresh) {
                 if (orders.isEmpty) {
-                  return const EmptyState('No orders yet. Tap NEW ORDER to create one.', icon: Icons.receipt_long);
+                  return const EmptyState('No orders yet. Tap PLACE ORDER to create one.', icon: Icons.receipt_long);
                 }
                 return ListView.separated(
                   padding: const EdgeInsets.fromLTRB(12, 10, 12, 90),
@@ -398,6 +422,50 @@ class _OrdersScreenState extends State<OrdersScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class OrderBinScreen extends StatefulWidget {
+  const OrderBinScreen({super.key});
+  @override
+  State<OrderBinScreen> createState() => _OrderBinScreenState();
+}
+
+class _OrderBinScreenState extends State<OrderBinScreen> {
+  int _reload = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.read<AppState>();
+    return Scaffold(
+      appBar: AppBar(title: const Text('Order bin')),
+      body: AsyncView<List<Map<String, dynamic>>>(
+        key: ValueKey(_reload),
+        load: () async => asMapList(await app.api.get('/orders', query: {'status': 'removed', 'archived': 'all'})),
+        builder: (context, orders, refresh) {
+          if (orders.isEmpty) return const EmptyState('The bin is empty.', icon: Icons.delete_outline);
+          return ListView(
+            children: [
+              for (final o in orders)
+                ListTile(
+                  // removed orders carry a "~removed-<id>" suffix so the number can be reused
+                  title: Text(asStr(o['order_number']).split('~removed-').first),
+                  trailing: TextButton(
+                    child: const Text('RESTORE'),
+                    onPressed: () async {
+                      await runGuarded(context, () async {
+                        await app.api.post('/orders/${asInt(o['id'])}/restore');
+                        app.tick++;
+                      }, success: 'Order restored');
+                      if (mounted) setState(() => _reload++);
+                    },
+                  ),
+                ),
+            ],
+          );
+        },
       ),
     );
   }

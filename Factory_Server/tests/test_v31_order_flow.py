@@ -338,7 +338,7 @@ def test_qr_in_printed_pdf_decodes_to_the_right_part(client, H, F):
         ok, texts, _, _ = cv2.QRCodeDetector().detectAndDecodeMulti(gray)
         got = sorted(t for t in texts if t)
         with engine.begin() as c:
-            want = sorted("TANTRA:L:" + x[0] for x in c.execute(text("select token from part_labels")))
+            want = sorted("TANTRA:L:" + x[0] for x in c.execute(text("select token from part_labels where order_id = :o"), {"o": o["id"]}))
         assert got == want, (dpi, got, want)
     code = got[0]
     j = client.get("/scan", params={"code": code}, headers=H["employee"]).json()
@@ -452,7 +452,7 @@ def test_migration_0016_roundtrip():
         assert not names & {"order_events", "part_labels", "inspections", "order_xp_awards"}
     command.upgrade(cfg, "head")
     with engine.begin() as c:
-        assert c.execute(text("select version_num from alembic_version")).scalar() == "0016"
+        assert c.execute(text("select version_num from alembic_version")).scalar() == __import__("tests.conftest", fromlist=["x"]).alembic_head()
 
 
 def test_claiming_by_whole_order_respects_max_active_tasks(client, H, F):

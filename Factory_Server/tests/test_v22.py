@@ -160,7 +160,7 @@ def test_working_clears_when_last_task_completes(client, H):
 def test_wrong_order_is_erased_and_number_reusable(client, H):
     F = setup_factory(client, H, n_components=2, qty=3, sheets=10)
     bare = client.post("/orders", headers=H["admin"], json={"order_number": "5555", "company_id": F["company"]["id"]}).json()
-    r = client.delete(f"/orders/{bare['id']}", headers=H["admin"], params={"reason": "typo"})
+    r = client.delete(f"/orders/{bare['id']}", headers=H["admin"], params={"reason": "typo", "permanent": True})
     assert r.status_code == 200 and r.json()["deleted"] is True            # nothing references it: really erased
     assert client.get(f"/orders/{bare['id']}", headers=H["admin"]).status_code == 404
     assert client.post("/orders", headers=H["admin"], json={"order_number": "5555", "company_id": F["company"]["id"]}).status_code == 201
@@ -198,7 +198,7 @@ def test_running_order_with_production_must_be_cancelled_then_archived_and_resto
     assert client.post(f"/orders/{oid}/restore", headers=H["admin"]).status_code == 409   # number is taken now
     # free the number, then restore
     new = [o for o in client.get("/orders", headers=H["admin"]).json() if o["order_number"] == "1001"][0]
-    assert client.delete(f"/orders/{new['id']}", headers=H["admin"]).json()["deleted"] is True
+    assert client.delete(f"/orders/{new['id']}", params={"permanent": True}, headers=H["admin"]).json()["deleted"] is True
     back = client.post(f"/orders/{oid}/restore", headers=H["admin"]).json()
     assert back["order_number"] == "1001" and back["status"] == "cancelled"
 
@@ -215,7 +215,9 @@ def test_department_delete_detaches_people_and_hides_when_history_exists(client,
     d = client.post("/departments", headers=H["admin"], json={"name": "Paint"}).json()
     uid, _ = employee(client, H, "painter", None)
     client.patch(f"/users/{uid}", headers=H["admin"], json={"department_id": d["id"]})
-    r = client.delete(f"/departments/{d['id']}", headers=H["admin"]).json()
+    blocked = client.delete(f"/departments/{d['id']}", headers=H["admin"])
+    assert blocked.status_code == 409 and blocked.json()["detail"]["code"] == "department_has_employees"       # v4.3: explicit choice required
+    r = client.delete(f"/departments/{d['id']}", params={"detach": "true"}, headers=H["admin"]).json()
     assert r["deleted"] is True and r["employees_detached"] == 1
     assert [u for u in client.get("/users", headers=H["admin"]).json() if u["id"] == uid][0]["department_id"] is None
     assert d["id"] not in [x["id"] for x in client.get("/departments", headers=H["admin"]).json()]
@@ -316,7 +318,9 @@ def test_retention_removes_only_expired_data(client, H, users, tmp_path, monkeyp
                     Notification(user_id=uid, kind="message", title="old unread", is_read=False, created_at=_old(40)),
                     Notification(user_id=uid, kind="message", title="recent unread", is_read=False, created_at=_old(2)),
                     Notification(user_id=uid, kind="message", title="recent read", is_read=True, created_at=_old(2))])
+        db.execute(text("alter table audit_logs disable trigger user"))          # test set-up only: age some rows (the guard forbids UPDATE)
         db.execute(text("update audit_logs set created_at = now() - interval '200 days' where id in (select id from audit_logs order by id limit 3)"))
+        db.execute(text("alter table audit_logs enable trigger user"))
         db.commit()
     with SessionLocal() as db:
         before_logs = db.scalar(text("select count(*) from production_logs"))

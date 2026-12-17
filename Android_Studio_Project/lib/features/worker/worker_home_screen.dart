@@ -39,8 +39,11 @@ class WorkerHomeScreen extends StatelessWidget {
       load: () => _load(app),
       builder: (context, d, refresh) {
         final s = d.stats;
-        final current = d.tasks.where((t) => t.status != 'not_started' && t.status != 'assigned').toList();
-        final pending = d.tasks.where((t) => t.status == 'not_started' || t.status == 'assigned').toList();
+        // Highest priority first (1 urgent .. 4 low); the deadline only breaks ties inside one priority. Done on the phone too so
+        // the order also holds for the offline cache. Never sorted by creation or delivery date alone.
+        final sorted = sortByPriority(d.tasks);
+        final current = sorted.where((t) => t.status != 'not_started' && t.status != 'assigned').toList();
+        final pending = sorted.where((t) => t.status == 'not_started' || t.status == 'assigned').toList();
         return ListView(
           padding: const EdgeInsets.all(14),
           children: [

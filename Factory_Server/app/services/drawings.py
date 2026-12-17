@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
-from app.models import (Component, ComponentDrawing, ComponentProcess, DrawingFile, DrawingFolder, ProductionLog, User)
+from app.models import (Component, ComponentDrawing, ComponentProcess, DrawingFile, DrawingFolder, OrderDrawingFolder, ProductionLog, User)
 from app.services.audit import audit
 
 EXCERPT_CHARS = 4000
@@ -35,7 +35,9 @@ def sha256_of(path: Path) -> str:
     return h.hexdigest()
 
 
-_REV_NAME = re.compile(r"(?i)[ _\-]rev(?:ision)?[ _\-.]?([A-Z0-9]{1,3})$")
+# v4.1: also the short revision tags shop drawings really use in file names: "BR-105 R2", "BR-105_v3", "BR-105-REV.B", "BR-105 (2)".
+# Safe even if a real drawing number ends like that ("FRAME-R2"): suggestions() also compares the WHOLE file name, so both readings match.
+_REV_NAME = re.compile(r"(?i)(?:[ _\-]rev(?:ision)?[ _\-.]?([A-Z0-9]{1,3})|[ _\-](?:r|v|ver)[ _\-.]?(\d{1,2})|\s*\((\d{1,2})\))$")
 _REV_TEXT = re.compile(r"(?i)\brev(?:ision)?\.?\s*[:\-]?\s*([A-Z0-9]{1,3})\b")
 _THICK = re.compile(r"(?i)\b(\d{1,2}(?:\.\d{1,2})?)\s*mm\b")
 _MATERIAL = re.compile(r"(?i)\b(SS\s?304|SS\s?316|SS\s?202|stainless steel|mild steel|MS|GI|aluminium|aluminum|brass|copper|CRCA|HR|CR)\b")
@@ -60,7 +62,7 @@ def guess_metadata(filename: str, text: str) -> dict:
     m = _REV_NAME.search(stem)
     number = stem
     if m:
-        rev = m.group(1).upper()
+        rev = (m.group(1) or m.group(2) or m.group(3) or "").upper()
         number = stem[:m.start()]
     number = number.strip(" _-")
     notes = []
@@ -214,11 +216,19 @@ def scan_folder(db: Session, folder: DrawingFolder, user: User | None = None, fu
         rep["missing"] += 1
     folder.last_scan_at, folder.last_scan_error = now, ""
     audit(db, user, "drawings.scan", "drawing_folder", folder.id, {k: v for k, v in rep.items() if isinstance(v, int) and v})
+    if rep.get("new") or rep.get("moved") or rep.get("modified") or rep.get("changed") or rep.get("reappeared"):
+        from app.services.order_drawings import auto_link_after_scan       # V4.2: new PDFs may complete an order's drawing list
+        n = auto_link_after_scan(db, folder, user)
+        if n:
+            rep["auto_linked"] = n
     return rep
 
 
-def scan_all(db: Session, user: User | None = None, full: bool = False) -> list[dict]:
-    return [scan_folder(db, f, user, full) for f in db.scalars(select(DrawingFolder).where(DrawingFolder.is_active))]
+def scan_all(db: Session, user: User | None = None, full: bool = False, trigger: str = "scheduled") -> list[dict]:
+    reports = [scan_folder(db, f, user, full) for f in db.scalars(select(DrawingFolder).where(DrawingFolder.is_active))]
+    from app.services.drawing_library import record_scan
+    record_scan(db, reports, trigger)
+    return reports
 
 
 def resolve_path(db: Session, f: DrawingFile) -> Path | None:
@@ -251,16 +261,32 @@ def drawing_state(db: Session, comp: Component) -> dict:
     return {**base, "state": "ok", "message": ""}
 
 
-def suggestions(db: Session, comp: Component, limit: int = 8, order_id: int | None = None) -> list[dict]:
+def suggestions(db: Session, comp: Component, limit: int = 8, order_id: int | None = None, scope: str = "order") -> list[dict]:
     """Candidate drawings for a component. Never links anything by itself. Drawings that sit in a folder registered for the
     component's order (or whose path contains the order number) are preferred; if exactly one distinct exact match exists there it
-    counts as unique even when copies of the file exist elsewhere."""
+    counts as unique even when copies of the file exist elsewhere.
+
+    V4.0: the folder hierarchy of library folders (company / product / variant, with administrator aliases) adds evidence. It can
+    narrow several exact matches down to one, raises the score of name matches, and flags a drawing that sits in a *different known
+    company's* folder (then it is never 'unique': an administrator must choose)."""
+    from app.services import drawing_library as lib
     oid = order_id or comp.suborder.order_id
-    ofolders = order_folder_ids(db, oid)
+    scopes = order_scopes(db, oid)
+    ofolders = {fid for fid, _ in scopes}
     onum = norm(comp.suborder.order.order_number)
-    keys = {k: norm(v) for k, v in (("drawing_number", comp.drawing_number), ("part_number", comp.part_number)) if norm(v)}
+    from app.services.order_drawings import clean_pdf_name, name_key
+    pdf = clean_pdf_name(getattr(comp, "pdf_name", ""))
+    keys = {k: v for k, v in (("pdf name", name_key(pdf)), ("drawing_number", norm(comp.drawing_number)),
+                              ("part_number", norm(comp.part_number))) if v}
+    amap = lib.alias_map(db)
+    folders = {f.id: f for f in db.scalars(select(DrawingFolder))}
+    cctx = lib.component_context(comp, amap)
+    known = lib.known_company_keys(db, amap)
+    linked = lib.active_link_counts(db)
     out = {}
     rows = db.scalars(select(DrawingFile).where(DrawingFile.status == "active")).all()
+    if scopes and scope != "all":      # V4.2: the order has its own drawing folder(s): look only there (scope="all" widens it on request)
+        rows = [f for f in rows if in_scopes(f, scopes)]
     for f in rows:
         fnum, fname = norm(f.drawing_number), norm(Path(f.filename).stem)
         reason, score = None, 0.0
@@ -271,17 +297,36 @@ def suggestions(db: Session, comp: Component, limit: int = 8, order_id: int | No
         if not reason and norm(comp.name) and len(norm(comp.name)) >= 4 and norm(comp.name) in fname:
             reason, score = "component name appears in file name", 0.4
         if reason:
-            in_order = f.folder_id in ofolders or (bool(onum) and onum in norm(f.rel_path))
+            fctx = lib.file_context(f, folders.get(f.folder_id), amap)
+            sig = lib.signals_for(fctx, cctx, amap, known)
+            if score < 1.0:
+                score = min(0.9, score + (0.2 if sig["company_match"] else 0) + (0.2 if sig["product_match"] else 0)
+                            + (0.1 if sig["variant_match"] else 0))
+            in_order = in_scopes(f, scopes) if scopes else (bool(onum) and onum in norm(f.rel_path))
             out[f.id] = {"drawing_file_id": f.id, "filename": f.filename, "drawing_number": f.drawing_number,
-                         "revision": f.revision, "meta_confirmed": f.meta_confirmed, "reason": reason, "score": score,
-                         "duplicate_of_id": f.duplicate_of_id, "in_order_folder": in_order}
+                         "revision": f.revision, "meta_confirmed": f.meta_confirmed, "reason": reason, "score": round(score, 2),
+                         "duplicate_of_id": f.duplicate_of_id, "in_order_folder": in_order,
+                         "company": fctx["company"], "product": fctx["product"], "variant": fctx["variant"], "folder": fctx["folder"],
+                         "company_match": sig["company_match"], "company_mismatch": sig["company_mismatch"],
+                         "product_match": sig["product_match"], "variant_match": sig["variant_match"],
+                         "signals": sig["notes"] + ([f"already linked to {linked[f.id]} component(s)"] if linked.get(f.id) else [])}
     res = sorted(out.values(), key=lambda x: (-x["score"], not x["in_order_folder"], x["filename"]))[:limit]
     exact = [r for r in res if r["score"] == 1.0]
     scoped = [r for r in exact if r["in_order_folder"]] or exact       # prefer the order's own folder when it has an exact match
-    # Identical copies of one file are one drawing, not an ambiguity.
-    distinct = {db.get(DrawingFile, r["drawing_file_id"]).sha256 for r in scoped}
+    sha = lambda rs: {db.get(DrawingFile, r["drawing_file_id"]).sha256 for r in rs}
+    # Several different exact matches: narrow by company, then product, then variant evidence (only ever to a strictly smaller set).
+    for flag in ("company_match", "product_match", "variant_match"):
+        if len(sha(scoped)) > 1:
+            narrowed = [r for r in scoped if r[flag]]
+            if narrowed and len(sha(narrowed)) < len(sha(scoped)):
+                scoped = narrowed
+                for r in scoped:
+                    r["signals"].append("chosen from several exact matches by " + flag.split("_")[0] + " folder")
+    # Identical copies of one file are one drawing, not an ambiguity. A drawing from another known company's folder is never unique.
+    distinct = sha(scoped)
     for r in res:
-        r["unique_exact"] = len(distinct) == 1 and r["score"] == 1.0 and r in scoped
+        r["unique_exact"] = len(distinct) == 1 and r["score"] == 1.0 and r in scoped and not r["company_mismatch"]
+    res.sort(key=lambda r: (-r["score"], not r["unique_exact"], not r["in_order_folder"], not r["company_match"], r["filename"]))
     return res
 
 
@@ -313,19 +358,22 @@ def link_drawing(db: Session, user: User, comp: Component, f: DrawingFile, repla
 
 
 def can_view_component_drawing(db: Session, user: User, comp: Component, perms: set[str]) -> bool:
-    """Managers always; workers when the part is on their plate: assigned to them, worked on by them before,
-    or an open unassigned step they are allowed to claim (so they can check the part before claiming)."""
+    """Managers always. Workers when the part is theirs to work on: they lead or joined one of its tasks (shared work), worked on it
+    before, or are eligible for one of its still-open stages (so a department colleague can open the drawing before joining)."""
     if perms & {"drawings.manage", "orders.write"}:
         return True
+    from app.services import task_sharing as ts
     steps = db.scalars(select(ComponentProcess).where(ComponentProcess.component_id == comp.id)).all()
     ids = [s.id for s in steps]
-    if any(s.assigned_user_id == user.id and s.status != "cancelled" for s in steps):
+    if any(s.status != "cancelled" and (s.assigned_user_id == user.id or ts.is_participant(db, s.id, user.id)) for s in steps):
         return True
     if ids and db.scalar(select(ProductionLog.id).where(ProductionLog.component_process_id.in_(ids),
                                                          ProductionLog.user_id == user.id).limit(1)):
         return True
-    if "tasks.claim" in perms and any(s.is_enabled and s.assigned_user_id is None and s.status not in CLOSED for s in steps):
-        return True
+    if "tasks.claim" in perms:
+        # as before: a part with an open, unassigned step may be checked before claiming; v4.1 adds: ... or an open step of YOUR
+        # department that someone else already leads (shared work), so a colleague never loses the drawing because the lead started first
+        return any(s.is_enabled and s.status not in CLOSED and (s.assigned_user_id is None or ts.is_department_member(db, user, s)) for s in steps)
     return False
 
 
@@ -384,11 +432,26 @@ def accessibility(path: str) -> dict:
             return {"state": "not_a_folder", "message": "That path is a file, not a folder", "pdf_count": 0}
         if not os.access(path, os.R_OK | os.X_OK):
             return {"state": "unreadable", "message": "The server has no permission to read this folder", "pdf_count": 0}
+        n, other, total = 0, {}, 0
         try:
-            n = sum(1 for _d, _s, fs in os.walk(path) for f in fs if f.lower().endswith(".pdf") and not f.startswith("."))
+            for _d, _s, fs in os.walk(path):
+                for f in fs:
+                    if f.startswith("."):
+                        continue
+                    if f.lower().endswith(".pdf"):
+                        n += 1
+                    else:
+                        total += 1
+                        ext = os.path.splitext(f)[1].lower() or "(no extension)"
+                        other[ext] = other.get(ext, 0) + 1
         except OSError as e:
             return {"state": "unreadable", "message": f"The folder cannot be read: {e.strerror or e}", "pdf_count": 0}
-        return {"state": "ok" if n else "empty", "message": "" if n else "The folder is readable but contains no PDF drawings", "pdf_count": n}
+        if n:
+            return {"state": "ok", "message": "", "pdf_count": n}
+        seen = ", ".join(f"{c} x {e}" for e, c in sorted(other.items(), key=lambda kv: -kv[1])[:4])
+        why = (f"The folder is readable but contains no PDF drawings. It holds {total} other file(s) ({seen}). Only .pdf files are indexed."
+               if total else "The folder is readable but completely empty. Is this the right folder ON THE SERVER computer (not on another PC)?")
+        return {"state": "empty", "message": why, "pdf_count": 0}
 
     ex = concurrent.futures.ThreadPoolExecutor(max_workers=1)
     fut = ex.submit(probe)
@@ -422,8 +485,24 @@ def verify_folder(db: Session, folder: DrawingFolder) -> dict:
     return acc
 
 
+def order_scopes(db: Session, order_id: int) -> list[tuple[int, str]]:
+    """V4.2: the (folder id, sub-folder) pairs that hold an order's drawings: folders registered for the order (old way) plus the
+    folders chosen in the order (new way). sub-folder '' = the whole registered folder."""
+    out = {(fid, "") for fid in db.scalars(select(DrawingFolder.id).where(DrawingFolder.order_id == order_id, DrawingFolder.is_active))}
+    for fid, sub in db.execute(select(OrderDrawingFolder.folder_id, OrderDrawingFolder.subpath).join(
+            DrawingFolder, DrawingFolder.id == OrderDrawingFolder.folder_id).where(
+            OrderDrawingFolder.order_id == order_id, DrawingFolder.is_active)):
+        out.add((fid, (sub or "").strip("/")))
+    return sorted(out)
+
+
+def in_scopes(f: DrawingFile, scopes: list[tuple[int, str]]) -> bool:
+    rel = f.rel_path.split("#replaced-")[0].replace("\\", "/")
+    return any(f.folder_id == fid and (not sub or path_key(rel).startswith(path_key(sub) + "/")) for fid, sub in scopes)
+
+
 def order_folder_ids(db: Session, order_id: int) -> set[int]:
-    return set(db.scalars(select(DrawingFolder.id).where(DrawingFolder.order_id == order_id, DrawingFolder.is_active)))
+    return {fid for fid, _ in order_scopes(db, order_id)}
 
 
 def order_availability(db: Session, order, managers: bool) -> dict:

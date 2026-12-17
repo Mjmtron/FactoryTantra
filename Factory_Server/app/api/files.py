@@ -13,6 +13,10 @@ from app.services.audit import audit
 
 router = APIRouter(prefix="/attachments", tags=["files"])
 OWNERS = {"order": Order, "component": Component, "component_process": ComponentProcess, "machine": Machine}
+# v4.3: the type a download is served with comes from the STORED extension, never from the uploader's Content-Type header
+# (an uploader could label a .txt as text/html and get script run in an admin's browser). Everything else is a plain download.
+SAFE_TYPES = {".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+              ".txt": "text/plain; charset=utf-8", ".csv": "text/csv; charset=utf-8"}
 MAGIC = {".pdf": b"%PDF", ".png": b"\x89PNG", ".jpg": b"\xff\xd8\xff", ".jpeg": b"\xff\xd8\xff", ".xlsx": b"PK"}
 
 
@@ -67,7 +71,9 @@ def download(aid: int, db: Session = Depends(get_db, scope="function"), _=Depend
     path = _dir() / a.stored_name if a else None
     if not a or not path.exists():
         raise HTTPException(404, "File not found")
-    return FileResponse(path, filename=a.filename, media_type=a.content_type or "application/octet-stream")
+    ext = Path(a.stored_name).suffix.lower()
+    return FileResponse(path, filename=a.filename, media_type=SAFE_TYPES.get(ext, "application/octet-stream"),
+                        headers={"Content-Security-Policy": "sandbox; default-src 'none'", "X-Content-Type-Options": "nosniff"})
 
 
 @router.delete("/{aid}", status_code=204)

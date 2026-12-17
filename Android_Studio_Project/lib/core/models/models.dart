@@ -13,6 +13,7 @@ class AppUser {
     this.xp = 0,
     this.level = 1,
     this.isActive = true,
+    this.participatesInProduction = false,
   });
 
   final int id;
@@ -26,6 +27,8 @@ class AppUser {
   final int xp;
   final int level;
   final bool isActive;
+  /// v4.3: this account takes part in production (always for admin/employee; for owner/developer only if the owner switched it on).
+  final bool participatesInProduction;
 
   bool can(String permission) => permissions.contains(permission);
 
@@ -41,6 +44,7 @@ class AppUser {
     xp: asInt(j['xp']),
     level: asInt(j['level'], 1),
     isActive: asBool(j['is_active'], true),
+    participatesInProduction: asBool(j['participates_in_production'], false),
   );
 }
 

@@ -1,0 +1,37 @@
+{
+  "id": "admin-inventory",
+  "title": "Inventory and material consumption",
+  "description": "Adding and consuming stock.",
+  "roles": [
+    "admin",
+    "owner"
+  ],
+  "module": "inventory",
+  "version": "4.0.0",
+  "tags": [
+    "inventory",
+    "stock",
+    "consume",
+    "material"
+  ],
+  "errors": [],
+  "related": [
+    "admin-sheets"
+  ],
+  "tutorial": "first-inventory-transaction",
+  "verification": "tested",
+  "steps": [
+    {
+      "title": "Stock list",
+      "body": "**Inventory** shows each item with quantity, available quantity and minimum. **Low stock** is flagged when available quantity is at or below the minimum."
+    },
+    {
+      "title": "Add stock",
+      "body": "Press **Add** on an item, enter the quantity and an optional note, then **Record**."
+    },
+    {
+      "title": "Consume stock",
+      "body": "Press **Consume**, enter the quantity used and a note. Every movement is kept in the item's history; stock never changes without a record."
+    }
+  ]
+}

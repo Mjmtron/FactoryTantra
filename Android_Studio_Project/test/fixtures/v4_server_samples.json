@@ -1,0 +1,308 @@
+{
+ "guide_admin_orders": {
+  "id": "admin-orders",
+  "title": "Creating and managing orders",
+  "description": "Orders, products and parts.",
+  "roles": [
+   "admin",
+   "owner"
+  ],
+  "module": "orders",
+  "version": "4.0.0",
+  "tags": [
+   "order",
+   "product",
+   "component",
+   "part"
+  ],
+  "errors": [],
+  "related": [
+   "admin-excel-import",
+   "admin-drawing-vault",
+   "admin-qr-labels"
+  ],
+  "tutorial": "first-order",
+  "verification": "tested",
+  "steps": [
+   {
+    "title": "Structure",
+    "body": "An **order** belongs to a company and contains **products**; each product contains **parts** (components) with material, thickness, size and required quantity. Production steps are created per part."
+   },
+   {
+    "title": "Create an order",
+    "body": "Open **Orders**, choose **New order**, pick the company, enter the order number, due date and priority (1 is most urgent). Parts are normally added by **Excel Import**."
+   },
+   {
+    "title": "Open an order",
+    "body": "Click a row. You see progress, pieces done, bending parts and the parts table. If you manage drawings, each part also shows its drawing state."
+   },
+   {
+    "title": "Archive",
+    "body": "Finished orders can be archived from Storage Management; tick **Archived** in the list to see them."
+   }
+  ]
+ },
+ "guides_list_admin": [
+  {
+   "id": "owner-dashboard",
+   "title": "Dashboard and business analytics",
+   "description": "How to read the Dashboard.",
+   "roles": [
+    "owner",
+    "admin"
+   ],
+   "module": "dashboard",
+   "version": "4.0.0",
+   "tags": [
+    "dashboard",
+    "analytics",
+    "bottleneck",
+    "utilisation",
+    "on time"
+   ]
+  },
+  {
+   "id": "owner-remote-access",
+   "title": "Opening Factory Tantra from outside the factory",
+   "description": "Tailscale and sign-in explained.",
+   "roles": [
+    "owner",
+    "admin",
+    "developer"
+   ],
+   "module": "network",
+   "version": "4.0.0",
+   "tags": [
+    "tailscale",
+    "remote",
+    "vpn",
+    "cannot connect"
+   ]
+  },
+  {
+   "id": "owner-reports",
+   "title": "Reports",
+   "description": "Choosing and exporting reports.",
+   "roles": [
+    "owner",
+    "admin"
+   ],
+   "module": "reports",
+   "version": "4.0.0",
+   "tags": [
+    "report",
+    "csv",
+    "export"
+   ]
+  }
+ ],
+ "tutorial": {
+  "id": "first-order",
+  "title": "Creating your first order",
+  "roles": [
+   "admin",
+   "owner"
+  ],
+  "version": "4.0.0",
+  "steps": [
+   {
+    "title": "New order",
+    "body": "Press New order."
+   },
+   {
+    "title": "Fill in the basics",
+    "body": "Choose the company, enter the order number, due date and priority."
+   },
+   {
+    "title": "Add parts",
+    "body": "Parts normally come from Excel Import. Open Excel Import next."
+   }
+  ]
+ },
+ "me_developer": {
+  "id": 10,
+  "username": "dev1",
+  "full_name": "Dev1",
+  "role": "developer",
+  "is_active": true,
+  "archived": false,
+  "deactivated_at": null,
+  "archived_at": null,
+  "department_id": null,
+  "department": null,
+  "job_title_id": null,
+  "job_title": null,
+  "workstation": "",
+  "availability": "available",
+  "xp": 0,
+  "level": 1,
+  "xp_enabled": false,
+  "permissions": [
+   "dev.api",
+   "dev.database",
+   "dev.errors",
+   "dev.health",
+   "dev.maintenance",
+   "dev.network",
+   "dev.service"
+  ]
+ },
+ "dev_health": {
+  "checked_at": "2026-11-28T05:16:49.651031+00:00",
+  "backend": {
+   "status": "ok",
+   "version": "4.0.0",
+   "process_uptime_s": 2
+  },
+  "postgresql": {
+   "status": "ok",
+   "version": "16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)",
+   "size_bytes": 12852247,
+   "latency_ms": 12.1
+  },
+  "cpu_percent": 0.0,
+  "cpu_count": 1,
+  "ram": {
+   "percent": 10.1,
+   "used_bytes": 424263680,
+   "total_bytes": 4185763840
+  },
+  "disk": {
+   "percent": 3.1,
+   "free_bytes": 9478197248,
+   "total_bytes": 270553174016,
+   "scope": "storage drive"
+  },
+  "server_uptime_s": 295,
+  "last_successful_health_check": "2026-11-28T05:16:49.651031+00:00",
+  "background_tasks": []
+ },
+ "dev_diagnostics": {
+  "overall": "critical",
+  "findings": [
+   {
+    "severity": "critical",
+    "key": "no_backup",
+    "title": "No valid backup exists",
+    "detail": "No backups exist yet; No separate backup location configured: backups exist only next to the database storage",
+    "recommendation": "Trigger a backup now (Maintenance Centre) and verify it."
+   },
+   {
+    "severity": "info",
+    "key": "tailscale_unknown",
+    "title": "Tailscale state cannot be verified",
+    "detail": "The Tailscale client was not found on this server computer, so its state cannot be verified from here.",
+    "recommendation": ""
+   }
+  ],
+  "checked_at": "2026-11-28T05:16:50.467100+00:00"
+ },
+ "dev_versions": {
+  "release": "Factory Tantra V4.0",
+  "backend": "4.0.0",
+  "upgraded_from": "3.1.1",
+  "desktop_frontend": {
+   "version": "4.0.0",
+   "built_at": "2026-11-27T09:05:25.547Z",
+   "present": true
+  },
+  "android_clients_seen_since_server_start": {},
+  "database_migration": {
+   "current": "0017",
+   "head": "0017",
+   "up_to_date": true
+  },
+  "installation": {
+   "version": "4.0.0",
+   "installed_at": "2026-11-26T09:47:48.782650+00:00",
+   "last_upgrade_at": null,
+   "previous_version": null
+  }
+ },
+ "dev_network": {
+  "tailscale": {
+   "state": "unknown",
+   "installed": false,
+   "detail": "The Tailscale client was not found on this server computer, so its state cannot be verified from here."
+  },
+  "backend": {
+   "reachable": true,
+   "note": "You are connected to it right now (this request arrived)."
+  },
+  "api": {
+   "status": "ok",
+   "version": "4.0.0"
+  },
+  "request_seen_as": {
+   "scheme": "http",
+   "host_header": "localhost:8000"
+  },
+  "last_successful_login": "2026-11-28T05:16:49.466458+00:00",
+  "last_successful_login_note": "Time of the most recent login on any device. The server does not record whether a login came through Tailscale.",
+  "authorization_note": "Being connected to Tailscale never grants access to Factory Tantra: every request still needs a valid login and role permission."
+ },
+ "dev_errors": {
+  "last_24h_by_category": {},
+  "items": []
+ },
+ "public_status": {
+  "backend": "ok",
+  "database": "ok",
+  "version": "4.0.0"
+ },
+ "me_admin": {
+  "id": 1,
+  "username": "admin1",
+  "full_name": "Anita Admin",
+  "role": "admin",
+  "is_active": true,
+  "archived": false,
+  "deactivated_at": null,
+  "archived_at": null,
+  "department_id": null,
+  "department": null,
+  "job_title_id": null,
+  "job_title": null,
+  "workstation": "",
+  "availability": "available",
+  "xp": 0,
+  "level": 1,
+  "xp_enabled": true,
+  "permissions": [
+   "dashboard.owner",
+   "drawings.manage",
+   "employees.award",
+   "employees.read",
+   "employees.write",
+   "inspection.record",
+   "inventory.read",
+   "inventory.write",
+   "jobtitles.write",
+   "labels.print",
+   "machines.read",
+   "machines.report",
+   "machines.write",
+   "materials.configure",
+   "notifications.send",
+   "orders.import",
+   "orders.read",
+   "orders.write",
+   "production.correct",
+   "production.overproduce",
+   "production.update_any",
+   "production.update_own",
+   "production.verify",
+   "reports.read",
+   "skills.assess",
+   "storage.manage",
+   "tasks.assign",
+   "tasks.auto_assign",
+   "tasks.claim",
+   "users.deactivate",
+   "users.delete",
+   "workflow.configure",
+   "workflow.override",
+   "xp.adjust"
+  ]
+ }
+}

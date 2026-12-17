@@ -11,6 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from app.models import Employee, User, XpAward
 from app.services.xp import level_for_xp
+from app.core.permissions import NON_FLOOR_ROLES
 
 ADMIN_ASSIGN_XP = 5            # per task assigned / reassigned to someone
 ADMIN_STOCK_XP = 3             # per manual stock update (add / remove / adjust / issue / return / transfer ...)
@@ -18,7 +19,7 @@ ADMIN_DAILY_AUTO_CAP = 150     # most automatic management XP one administrator 
 
 
 def xp_enabled(user: User) -> bool:
-    return user.role.name != "owner"
+    return not user.is_non_floor
 
 
 def _start_of_day() -> datetime:

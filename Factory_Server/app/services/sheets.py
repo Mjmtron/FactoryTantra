@@ -118,7 +118,19 @@ def damaged_by_item(db: Session) -> dict[int, Decimal]:
     return {i: D(s or 0) for i, s in rows}
 
 
-def row_out(it: InventoryItem, sizes: list[SheetSize], damaged: dict[int, Decimal]) -> dict:
+def used_by_item(db: Session) -> dict[int, Decimal]:
+    """v4.1: sheets USED = consumed by production + issued to departments, net of returns. Read from the ledger, never stored."""
+    rows = db.execute(select(InventoryTransaction.item_id, InventoryTransaction.kind, func.sum(InventoryTransaction.qty_delta))
+                      .where(InventoryTransaction.kind.in_(["consume", "issue", "return"]),
+                             InventoryTransaction.reference_type.is_distinct_from("receipt"))
+                      .group_by(InventoryTransaction.item_id, InventoryTransaction.kind))
+    out: dict[int, Decimal] = {}
+    for i, kind, qty in rows:
+        out[i] = out.get(i, D(0)) + (D(qty or 0) * -1 if kind in ("consume", "issue") else -D(qty or 0))
+    return out
+
+
+def row_out(it: InventoryItem, sizes: list[SheetSize], damaged: dict[int, Decimal], used: dict[int, Decimal] | None = None) -> dict:
     area_m2 = (it.length_mm * it.width_mm / D(1_000_000)) if it.length_mm and it.width_mm else D(0)
     one = inv.sheet_weight_kg(it)
     size = next((s for s in sizes if s.length_mm == it.length_mm and s.width_mm == it.width_mm), None)
@@ -129,7 +141,7 @@ def row_out(it: InventoryItem, sizes: list[SheetSize], damaged: dict[int, Decima
             "size_name": size.name if size else f"{fmt_mm(it.length_mm)} x {fmt_mm(it.width_mm)} mm (custom)",
             "storage_location": it.storage_location,
             "quantity": it.quantity, "reserved_quantity": it.reserved_quantity, "available_quantity": it.available_quantity,
-            "damaged_quantity": damaged.get(it.id, D(0)),
+            "damaged_quantity": damaged.get(it.id, D(0)), "used_quantity": (used or {}).get(it.id, D(0)),
             "sheet_area_m2": area_m2.quantize(D("0.0001")), "total_area_m2": (area_m2 * it.quantity).quantize(D("0.0001")),
             "sheet_weight_kg": one, "total_weight_kg": it.weight_kg, "min_stock": it.min_stock,
             "low_stock": it.min_stock > 0 and it.available_quantity <= it.min_stock}
@@ -141,6 +153,7 @@ def grouped(db: Session, material: str | None = None, material_id: int | None = 
     cat = sheets_category(db)
     sizes = list(db.scalars(select(SheetSize)))
     damaged = damaged_by_item(db)
+    used = used_by_item(db)
     q = select(InventoryItem).where(InventoryItem.category_id == cat.id, InventoryItem.is_archived.is_(False))
     if material_id:
         q = q.where(InventoryItem.material_id == material_id)
@@ -160,7 +173,7 @@ def grouped(db: Session, material: str | None = None, material_id: int | None = 
             continue
         if grade and (m.grade or "").lower() != grade.lower():
             continue
-        r = row_out(it, sizes, damaged)
+        r = row_out(it, sizes, damaged, used)
         if availability == "in_stock" and r["available_quantity"] <= 0:
             continue
         if availability == "out_of_stock" and r["available_quantity"] > 0:
@@ -171,7 +184,7 @@ def grouped(db: Session, material: str | None = None, material_id: int | None = 
     groups: dict[str, dict] = {}
     for r in sorted(rows, key=lambda r: (r["family"].lower(), r["grade"] or "", r["thickness_mm"], r["length_mm"], r["storage_location"])):
         g = groups.setdefault(r["family"], {"family": r["family"], "items": [], "totals": {
-            "quantity": D(0), "reserved_quantity": D(0), "available_quantity": D(0), "damaged_quantity": D(0), "total_weight_kg": D(0),
+            "quantity": D(0), "reserved_quantity": D(0), "available_quantity": D(0), "damaged_quantity": D(0), "used_quantity": D(0), "total_weight_kg": D(0),
             "total_area_m2": D(0)}})
         g["items"].append(r)
         for k in g["totals"]:

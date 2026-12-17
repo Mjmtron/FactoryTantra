@@ -1,0 +1,219 @@
+warning: in the working copy of 'Android_Studio_Project/README.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Android_Studio_Project/lib/core/models/models.dart', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Android_Studio_Project/lib/core/network/api_client.dart', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Android_Studio_Project/lib/core/sync/sync_engine.dart', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Android_Studio_Project/lib/core/v21/v21_api.dart', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Android_Studio_Project/lib/core/v31/v31_api.dart', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Android_Studio_Project/lib/features/alerts/notifications_screen.dart', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Android_Studio_Project/lib/features/auth/login_screen.dart', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Android_Studio_Project/lib/features/awi/xp_history_screen.dart', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Android_Studio_Project/lib/features/home/home_shell.dart', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Android_Studio_Project/lib/features/orders/order_board_screen.dart', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Android_Studio_Project/lib/features/orders/order_detail_screen.dart', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Android_Studio_Project/lib/features/orders/order_stage_screen.dart', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Android_Studio_Project/lib/features/orders/orders_screen.dart', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Android_Studio_Project/lib/features/owner/system_health_screen.dart', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Android_Studio_Project/lib/features/settings/more_menu.dart', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Android_Studio_Project/lib/features/worker/available_tasks_screen.dart', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Android_Studio_Project/lib/features/worker/progress_sheet.dart', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Android_Studio_Project/lib/features/worker/task_card.dart', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Android_Studio_Project/lib/features/worker/worker_home_screen.dart', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Android_Studio_Project/lib/state/app_state.dart', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Android_Studio_Project/lib/ui/theme.dart', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Android_Studio_Project/pubspec.yaml', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/.env.example', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/README.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/api/auth.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/api/awi.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/api/catalog.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/api/dashboard.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/api/drawings.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/api/employees.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/api/excel.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/api/files.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/api/insights.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/api/inventory.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/api/jobtitles.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/api/notifications.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/api/orderflow.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/api/orders.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/api/performance.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/api/production.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/api/users.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/core/config.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/core/permissions.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/core/security.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/main.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/models/__init__.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/models/auth.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/models/drawings.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/models/finance.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/models/inventory.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/models/orderflow.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/models/orders.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/models/production.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/models/system.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/schemas/orders.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/services/assignment.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/services/bootstrap.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/services/corrections.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/services/drawings.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/services/excel_sync.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/services/handover.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/services/importer.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/services/intelligence.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/services/order_board.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/services/order_ops.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/services/order_xp.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/services/owner_analytics.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/services/performance.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/services/production.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/services/removal.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/services/reports.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/services/retention.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/services/sheets.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/services/skills.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/services/xp_awards.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/app/services/xp_ledger.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/requirements-flex.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/requirements.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/scripts/backup.ps1', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/scripts/health.ps1', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/scripts/install.ps1', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/scripts/restart.ps1', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/scripts/restore.ps1', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/scripts/start.ps1', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/scripts/stop.ps1', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/tests/conftest.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/tests/test_owner_console.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/tests/test_phase4.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/tests/test_production.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/tests/test_staff.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/tests/test_v21.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/tests/test_v22.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/tests/test_v31_drawing_folders.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/tests/test_v31_order_flow.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Server/tests/test_v31_parts_bending.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Tantra_V4_Desktop/Factory_Tantra_V4.0_Desktop_Source/package-lock.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Tantra_V4_Desktop/Factory_Tantra_V4.0_Desktop_Source/package.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Tantra_V4_Desktop/Factory_Tantra_V4.0_Desktop_Source/src/App.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Tantra_V4_Desktop/Factory_Tantra_V4.0_Desktop_Source/src/components/Layout.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Tantra_V4_Desktop/Factory_Tantra_V4.0_Desktop_Source/src/lib/api.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Tantra_V4_Desktop/Factory_Tantra_V4.0_Desktop_Source/src/lib/nav.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Tantra_V4_Desktop/Factory_Tantra_V4.0_Desktop_Source/src/pages/DrawingVault.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Tantra_V4_Desktop/Factory_Tantra_V4.0_Desktop_Source/src/pages/Employees.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Tantra_V4_Desktop/Factory_Tantra_V4.0_Desktop_Source/src/pages/Lists.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Tantra_V4_Desktop/Factory_Tantra_V4.0_Desktop_Source/src/pages/MyWork.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Tantra_V4_Desktop/Factory_Tantra_V4.0_Desktop_Source/src/pages/Orders.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Tantra_V4_Desktop/Factory_Tantra_V4.0_Desktop_Source/src/test/lib.test.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Factory_Tantra_V4_Desktop/Factory_Tantra_V4.0_Desktop_Source/vite.config.ts', LF will be replaced by CRLF the next time Git touches it
+ Android_Studio_Project/README.md                   |  30 [32m+[m[31m-[m
+ Android_Studio_Project/lib/core/models/models.dart |   4 [32m+[m
+ .../lib/core/network/api_client.dart               |   9 [32m+[m[31m-[m
+ .../lib/core/sync/sync_engine.dart                 |  11 [32m+[m[31m-[m
+ Android_Studio_Project/lib/core/v21/v21_api.dart   |   5 [32m+[m
+ Android_Studio_Project/lib/core/v31/v31_api.dart   |   5 [32m+[m[31m-[m
+ .../lib/features/alerts/notifications_screen.dart  | 275 [32m++++++++++++[m[31m-----[m
+ .../lib/features/auth/login_screen.dart            |  18 [32m++[m
+ .../lib/features/awi/xp_history_screen.dart        |   2 [32m+[m
+ .../lib/features/home/home_shell.dart              | 105 [32m++++++[m[31m-[m
+ .../lib/features/orders/order_board_screen.dart    |  17 [32m++[m
+ .../lib/features/orders/order_detail_screen.dart   |   2 [32m+[m[31m-[m
+ .../lib/features/orders/order_stage_screen.dart    |  44 [32m++[m[31m-[m
+ .../lib/features/orders/orders_screen.dart         | 124 [32m++++++[m[31m--[m
+ .../lib/features/owner/system_health_screen.dart   |   3 [32m+[m[31m-[m
+ .../lib/features/settings/more_menu.dart           |  47 [32m++[m[31m-[m
+ .../features/worker/available_tasks_screen.dart    |  23 [32m+[m[31m-[m
+ .../lib/features/worker/progress_sheet.dart        |  47 [32m++[m[31m-[m
+ .../lib/features/worker/task_card.dart             |   6 [32m+[m
+ .../lib/features/worker/worker_home_screen.dart    |   7 [32m+[m[31m-[m
+ Android_Studio_Project/lib/state/app_state.dart    |  11 [32m+[m
+ Android_Studio_Project/lib/ui/theme.dart           |  20 [32m++[m
+ Android_Studio_Project/pubspec.yaml                |   2 [32m+[m[31m-[m
+ Factory_Server/.env.example                        |  12 [32m+[m[31m-[m
+ Factory_Server/README.md                           |  92 [32m++[m[31m----[m
+ Factory_Server/app/api/auth.py                     |  22 [32m+[m[31m-[m
+ Factory_Server/app/api/awi.py                      |   6 [32m+[m[31m-[m
+ Factory_Server/app/api/catalog.py                  |  35 [32m+++[m
+ Factory_Server/app/api/dashboard.py                |   8 [32m+[m[31m-[m
+ Factory_Server/app/api/drawings.py                 | 228 [32m+++++++++++++[m[31m-[m
+ Factory_Server/app/api/employees.py                |  58 [32m+++[m[31m-[m
+ Factory_Server/app/api/excel.py                    |   1 [32m+[m
+ Factory_Server/app/api/files.py                    |   8 [32m+[m[31m-[m
+ Factory_Server/app/api/insights.py                 |   2 [32m+[m[31m-[m
+ Factory_Server/app/api/inventory.py                | 122 [32m+++++++[m[31m-[m
+ Factory_Server/app/api/jobtitles.py                |  23 [32m+[m[31m-[m
+ Factory_Server/app/api/notifications.py            |  47 [32m++[m[31m-[m
+ Factory_Server/app/api/orderflow.py                |  43 [32m++[m[31m-[m
+ Factory_Server/app/api/orders.py                   |  81 [32m++++[m[31m-[m
+ Factory_Server/app/api/performance.py              |   3 [32m+[m[31m-[m
+ Factory_Server/app/api/production.py               | 143 [32m++++++++[m[31m-[m
+ Factory_Server/app/api/users.py                    | 330 [32m++++++++++++++++++[m[31m---[m
+ Factory_Server/app/core/config.py                  |  29 [32m+[m[31m-[m
+ Factory_Server/app/core/permissions.py             |  24 [32m+[m[31m-[m
+ Factory_Server/app/core/security.py                |   6 [32m+[m[31m-[m
+ Factory_Server/app/main.py                         |  96 [32m+++++[m[31m-[m
+ Factory_Server/app/models/__init__.py              |   1 [32m+[m
+ Factory_Server/app/models/auth.py                  |  22 [32m++[m
+ Factory_Server/app/models/drawings.py              |  27 [32m++[m
+ Factory_Server/app/models/finance.py               |   2 [32m+[m[31m-[m
+ Factory_Server/app/models/inventory.py             |   4 [32m+[m
+ Factory_Server/app/models/orderflow.py             |  13 [32m+[m
+ Factory_Server/app/models/orders.py                |   7 [32m+[m[31m-[m
+ Factory_Server/app/models/production.py            |  32 [32m+[m[31m-[m
+ Factory_Server/app/models/system.py                |  16 [32m+[m
+ Factory_Server/app/schemas/orders.py               |   9 [32m+[m[31m-[m
+ Factory_Server/app/services/assignment.py          |  44 [32m++[m[31m-[m
+ Factory_Server/app/services/bootstrap.py           |  16 [32m+[m[31m-[m
+ Factory_Server/app/services/corrections.py         |  29 [32m+[m[31m-[m
+ Factory_Server/app/services/drawings.py            | 125 [32m++++++[m[31m--[m
+ Factory_Server/app/services/excel_sync.py          |  53 [32m+++[m[31m-[m
+ Factory_Server/app/services/handover.py            |  15 [32m+[m[31m-[m
+ Factory_Server/app/services/importer.py            |  19 [32m+[m[31m-[m
+ Factory_Server/app/services/intelligence.py        |   4 [32m+[m[31m-[m
+ Factory_Server/app/services/order_board.py         |  33 [32m++[m[31m-[m
+ Factory_Server/app/services/order_ops.py           |   2 [32m+[m[31m-[m
+ Factory_Server/app/services/order_xp.py            | 145 [32m+++++++[m[31m--[m
+ Factory_Server/app/services/owner_analytics.py     |  10 [32m+[m[31m-[m
+ Factory_Server/app/services/performance.py         |  24 [32m+[m[31m-[m
+ Factory_Server/app/services/production.py          |  33 [32m++[m[31m-[m
+ Factory_Server/app/services/removal.py             |  11 [32m+[m[31m-[m
+ Factory_Server/app/services/reports.py             |  11 [32m+[m[31m-[m
+ Factory_Server/app/services/retention.py           |   2 [32m+[m
+ Factory_Server/app/services/sheets.py              |  21 [32m+[m[31m-[m
+ Factory_Server/app/services/skills.py              |  11 [32m+[m[31m-[m
+ Factory_Server/app/services/xp_awards.py           |   3 [32m+[m[31m-[m
+ Factory_Server/app/services/xp_ledger.py           |   7 [32m+[m[31m-[m
+ Factory_Server/requirements-flex.txt               |   2 [32m+[m
+ Factory_Server/requirements.txt                    |   4 [32m+[m[31m-[m
+ Factory_Server/scripts/backup.ps1                  |   7 [32m+[m[31m-[m
+ Factory_Server/scripts/health.ps1                  |   5 [32m+[m[31m-[m
+ Factory_Server/scripts/install.ps1                 |  15 [32m+[m[31m-[m
+ Factory_Server/scripts/restart.ps1                 |   3 [32m+[m[31m-[m
+ Factory_Server/scripts/restore.ps1                 |  20 [32m+[m[31m-[m
+ Factory_Server/scripts/start.ps1                   |  14 [32m+[m[31m-[m
+ Factory_Server/scripts/stop.ps1                    |   4 [32m+[m[31m-[m
+ Factory_Server/tests/conftest.py                   |   8 [32m+[m
+ Factory_Server/tests/test_owner_console.py         |  16 [32m+[m[31m-[m
+ Factory_Server/tests/test_phase4.py                |   4 [32m+[m[31m-[m
+ Factory_Server/tests/test_production.py            |   7 [32m+[m[31m-[m
+ Factory_Server/tests/test_staff.py                 |   2 [32m+[m[31m-[m
+ Factory_Server/tests/test_v21.py                   |  22 [32m+[m[31m-[m
+ Factory_Server/tests/test_v22.py                   |  10 [32m+[m[31m-[m
+ Factory_Server/tests/test_v31_drawing_folders.py   |  13 [32m+[m[31m-[m
+ Factory_Server/tests/test_v31_order_flow.py        |   4 [32m+[m[31m-[m
+ Factory_Server/tests/test_v31_parts_bending.py     |   4 [32m+[m[31m-[m
+ .../package-lock.json                              |   4 [32m+[m[31m-[m
+ .../package.json                                   |   2 [32m+[m[31m-[m
+ .../Factory_Tantra_V4.0_Desktop_Source/src/App.tsx |  17 [32m+[m[31m-[m
+ .../src/components/Layout.tsx                      |   2 [32m+[m
+ .../src/lib/api.ts                                 |  10 [32m+[m[31m-[m
+ .../src/lib/nav.ts                                 |   6 [32m+[m[31m-[m
+ .../src/pages/DrawingVault.tsx                     |  14 [32m+[m[31m-[m
+ .../src/pages/Employees.tsx                        |  13 [32m+[m[31m-[m
+ .../src/pages/Lists.tsx                            | 123 [32m++++[m[31m----[m
+ .../src/pages/MyWork.tsx                           |  42 [32m++[m[31m-[m
+ .../src/pages/Orders.tsx                           |  26 [32m+[m[31m-[m
+ .../src/test/lib.test.tsx                          |   2 [32m+[m[31m-[m
+ .../vite.config.ts                                 |   2 [32m+[m[31m-[m
+ 109 files changed, 2797 insertions(+), 617 deletions(-)

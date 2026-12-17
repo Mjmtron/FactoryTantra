@@ -68,3 +68,19 @@ class UserAchievement(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     achievement_id: Mapped[int] = mapped_column(ForeignKey("achievements.id"))
     earned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ErrorEvent(Base):
+    """V4.0 Error Centre row. Message and traceback are redacted BEFORE they are stored (see services/devtools.redact)."""
+    __tablename__ = "error_events"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+    category: Mapped[str] = mapped_column(String(30), index=True)
+    request_id: Mapped[str] = mapped_column(String(40), default="", server_default="")
+    method: Mapped[str] = mapped_column(String(10), default="", server_default="")
+    path: Mapped[str] = mapped_column(String(300), default="", server_default="")
+    status_code: Mapped[int | None] = mapped_column(Integer)
+    exc_type: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    message: Mapped[str] = mapped_column(Text, default="", server_default="")
+    traceback: Mapped[str] = mapped_column(Text, default="", server_default="")
+    user_id: Mapped[int | None] = mapped_column(Integer)

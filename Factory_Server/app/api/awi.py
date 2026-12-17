@@ -12,6 +12,7 @@ from app.services import corrections as corr_svc
 from app.services import xp_ledger
 from app.services.audit import audit
 from app.services.xp_engine import DEFAULT_CONFIG
+from app.core.permissions import NON_FLOOR_ROLES
 
 router = APIRouter(tags=["awi"])
 
@@ -41,8 +42,11 @@ def _can_see(user: User, target_id: int) -> bool:
 
 @router.get("/xp/me")
 def my_xp(limit: int = 50, db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)):
-    if user.role.name == "owner":
+    if user.is_non_floor:
         return {"enabled": False}
+    from app.services import order_xp
+    order_xp.release_deferred(db, user.id)          # v4.1: carried-over (over-cap) XP is released as soon as the cap allows
+    db.commit()
     return {"enabled": True, "balances": xp_ledger.balances(db, user.id),
             "history": xp_ledger.history(db, user.id, min(limit, 200))}
 

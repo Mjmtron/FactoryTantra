@@ -12,9 +12,9 @@ from tests.test_staff import employee, procs, set_xp, title
 
 
 # ------------------------------------------------------------------------------ roles + migration
-def test_exactly_three_roles(client, H):
+def test_exactly_four_roles(client, H):   # V4.0 added the Developer role to owner/admin/employee
     names = {r["name"] for r in client.get("/roles", headers=H["owner"]).json()}
-    assert names == {"owner", "admin", "employee"}
+    assert names == {"owner", "admin", "employee", "developer"}
 
 
 def test_supervisor_migration_preserves_everything():
@@ -110,10 +110,10 @@ def test_available_and_claim_flow(client, H):
     tid = first_task(client, H, F)
     r = client.post(f"/tasks/{tid}/claim", headers=h1)
     assert r.status_code == 200 and r.json()["assigned_user_id"] == d1 and r.json()["status"] == "assigned"
-    assert len(client.get("/tasks/available", headers=h1).json()) == 1             # it left the pool
+    assert len(client.get("/tasks/available", headers=h1).json()) == 1             # it moved from "available" to "my work" for them
     assert [t["task_id"] for t in client.get("/tasks/mine", headers=h1).json()] == [tid]
-    assert client.post(f"/tasks/{tid}/claim", headers=h1).status_code == 409        # already mine
-    assert client.post(f"/tasks/{tid}/claim", headers=hl).status_code == 409        # taken
+    assert client.post(f"/tasks/{tid}/claim", headers=h1).status_code == 200        # v4.1: idempotent (already taking part), no longer 409
+    assert client.post(f"/tasks/{tid}/claim", headers=hl).status_code == 403        # v4.1: not "taken" any more - hl simply is not eligible for Designing
     # not eligible / not ready
     t2 = first_task(client, H, F, idx=1)
     assert client.post(f"/tasks/{t2}/claim", headers=hl).status_code == 403
@@ -146,17 +146,21 @@ def test_claim_needs_permission(client, H):
     assert client.get("/tasks/available", headers=eh).status_code == 403
 
 
-def test_concurrent_claims_exactly_one_winner(client, H):
+def test_concurrent_claims_share_the_task_with_exactly_one_lead(client, H):
+    """v4.1: claiming no longer locks a task. 8 simultaneous claims all succeed; exactly ONE becomes the lead (task.claim), the
+    other seven JOIN (task.join); nobody is duplicated or errors even under a real race."""
     F = setup_factory(client, H, n_components=1, qty=5, sheets=10)
     td = title(client, H, "Designer", ["Designing"])
     heads = [employee(client, H, f"racer{i}", td)[1] for i in range(8)]
     tid = first_task(client, H, F)
     with ThreadPoolExecutor(8) as ex:
         codes = list(ex.map(lambda h: client.post(f"/tasks/{tid}/claim", headers=h).status_code, heads))
-    assert sorted(codes) == [200] + [409] * 7, codes
+    assert codes == [200] * 8, codes
     with SessionLocal() as db:
-        n = db.execute(text("select count(*) from audit_logs where action='task.claim' and entity_id=:i"), {"i": str(tid)}).scalar()
-    assert n == 1                                                                   # one winner, one audit row
+        q = lambda a: db.execute(text("select count(*) from audit_logs where action=:a and entity_id=:i"), {"a": a, "i": str(tid)}).scalar()
+        assert q("task.claim") == 1 and q("task.join") == 7                       # one lead, seven joiners
+        assert db.execute(text("select count(*) from task_participants where component_process_id=:i"), {"i": tid}).scalar() == 8
+        assert db.execute(text("select count(distinct user_id) from task_participants where component_process_id=:i"), {"i": tid}).scalar() == 8
 
 
 def test_same_person_parallel_claims_cannot_exceed_max(client, H):

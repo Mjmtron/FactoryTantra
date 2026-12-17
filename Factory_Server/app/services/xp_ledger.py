@@ -9,6 +9,7 @@ from app.services.audit import audit
 from app.services.settings import get_setting, set_setting
 from app.services.xp import level_for_xp
 from app.services.xp_engine import DEFAULT_CONFIG, validate_config
+from app.core.permissions import NON_FLOOR_ROLES
 
 CONFIG_KEY = "xp_config"
 MODE_KEY = "xp_mode"          # "order" (v3.1 default: XP per order milestone) | "legacy" (V2.2 per-piece formula) | "adaptive" (weighted per-piece engine)
@@ -121,7 +122,7 @@ def record_award(db: Session, user: User, log_id: int, xp: int, details: dict, p
         from app.services.skills import split_amount
         for uid, amt in split_amount(xp, split).items():
             u = db.get(User, uid)
-            if amt == 0 or u is None or u.role.name == "owner":
+            if amt == 0 or u is None or u.is_non_floor:
                 continue
             share = dict(split)[uid]
             _add(db, uid, "pending" if pending else "earned", "award", amt, log_id=log_id,
@@ -129,7 +130,7 @@ def record_award(db: Session, user: User, log_id: int, xp: int, details: dict, p
                  reason=f"Shared task ({share}% contribution)" + (" - awaiting verification" if pending else ""),
                  key=f"log:{log_id}:award:{uid}")
         return
-    if user.role.name == "owner":
+    if user.is_non_floor:
         return
     _add(db, user.id, "pending" if pending else "earned", "award", xp, log_id=log_id, details=details,
          reason="Verified production" if not pending else "Awaiting quality verification",
@@ -177,7 +178,7 @@ def adjust(db: Session, actor: User, user_id: int, bucket: str, amount: int, rea
     target = db.get(User, user_id)
     if target is None or not target.is_active:
         raise HTTPException(404, "User not found")
-    if target.role.name == "owner":
+    if target.is_non_floor:
         raise HTTPException(409, "The owner does not earn XP")
     if target.id == actor.id and actor.role.name != "owner":
         raise HTTPException(403, "You cannot adjust your own XP")

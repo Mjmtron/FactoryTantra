@@ -39,11 +39,14 @@ class ProgressInput {
 }
 
 class SubmitResult {
-  SubmitResult.sent(this.task, this.xpAwarded) : queued = false;
-  SubmitResult.queued() : queued = true, task = null, xpAwarded = 0;
+  SubmitResult.sent(this.task, this.xpAwarded, {this.undoLogId, this.undoSeconds = 0}) : queued = false;
+  SubmitResult.queued() : queued = true, task = null, xpAwarded = 0, undoLogId = null, undoSeconds = 0;
   final bool queued; // true => saved locally, will sync automatically
   final Map<String, dynamic>? task;
   final int xpAwarded;
+  /// v4.3: id of the production entry just saved, so the person can UNDO it for [undoSeconds] (server enforces the window).
+  final int? undoLogId;
+  final int undoSeconds;
 }
 
 class FlushResult {
@@ -121,7 +124,9 @@ class SyncEngine {
     final body = {...input.toJson(), 'client_op_id': opId};
     try {
       final j = await api.post('/tasks/$taskId/progress', body) as Map<String, dynamic>;
-      return SubmitResult.sent(Map<String, dynamic>.from(j['task'] as Map), asInt(j['xp_awarded']));
+      final u = j['undo'] is Map ? Map<String, dynamic>.from(j['undo'] as Map) : const <String, dynamic>{};
+      return SubmitResult.sent(Map<String, dynamic>.from(j['task'] as Map), asInt(j['xp_awarded']),
+          undoLogId: u['log_id'] == null ? null : asInt(u['log_id']), undoSeconds: u['window_seconds'] == null ? 0 : asInt(u['window_seconds']));
     } on NetworkException {
       await _enqueue(
         QueuedOp(clientOpId: opId, type: 'progress', taskId: taskId, data: input.toJson(), createdAt: DateTime.now()),

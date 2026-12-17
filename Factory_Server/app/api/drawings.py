@@ -11,6 +11,8 @@ from app.api.deps import current_user, has, require
 from app.core.db import get_db
 from app.models import Component, ComponentDrawing, ComponentProcess, DrawingFile, DrawingFolder, Order, Suborder, User
 from app.services import drawings as svc
+from app.services import order_drawings as od
+from app.services.drawings import norm
 from app.services.audit import audit
 
 router = APIRouter(prefix="/drawings", tags=["drawings"])
@@ -89,6 +91,18 @@ def add_folder(body: FolderIn, db: Session = Depends(get_db, scope="function"), 
     acc = svc.accessibility(path)
     if acc["state"] not in ("ok", "empty"):
         raise HTTPException(422, acc["message"])
+    key = svc.path_key(path)
+    gone = next((x for x in db.scalars(select(DrawingFolder).where(DrawingFolder.is_active.is_(False)))
+                 if (x.path_key or svc.path_key(x.path)) == key), None)
+    if gone:        # v4.1: registering a folder that was earlier removed brings it back (its indexed drawings and links were kept)
+        _check_order(db, body.order_id)
+        gone.is_active, gone.path_key, gone.path = True, key, path
+        gone.label = body.label.strip() or gone.label
+        gone.order_id = body.order_id if body.order_id is not None else gone.order_id
+        gone.verify_state, gone.last_verified_at = acc["state"], svc._now()
+        audit(db, user, "drawings.folder_reactivate", "drawing_folder", gone.id, {"path": path})
+        db.flush()
+        return {**_folder_out(db, gone), "access": acc, "reactivated": True}
     dup = svc.find_duplicate_folder(db, path)
     if dup:
         raise HTTPException(409, dup)
@@ -153,6 +167,196 @@ def deactivate_folder(fid: int, db: Session = Depends(get_db, scope="function"),
     audit(db, user, "drawings.folder_deactivate", "drawing_folder", fid, {"path": f.path})
 
 
+# ---- V4.0 library: browser, aliases, status ------------------------------------------------------------------
+@router.get("/browse")
+def browse_library(path: str = "", db: Session = Depends(get_db, scope="function"), user: User = Depends(require(M))):
+    """Server-side folder picker. Lists sub-folders only, and only inside DRAWING_ALLOWED_ROOTS."""
+    from app.services import drawing_library as lib
+    try:
+        return lib.browse(db, path)
+    except lib.BrowseError as e:
+        raise HTTPException(e.status, e.message)
+
+
+class AliasIn(BaseModel):
+    kind: str = Field(max_length=10)
+    alias: str = Field(min_length=1, max_length=300)
+    canonical: str = Field(min_length=1, max_length=300)
+
+
+class AliasPatch(BaseModel):
+    alias: str | None = Field(default=None, min_length=1, max_length=300)
+    canonical: str | None = Field(default=None, min_length=1, max_length=300)
+
+
+def _alias_out(a) -> dict:
+    return {"id": a.id, "kind": a.kind, "alias": a.alias, "canonical": a.canonical, "created_at": a.created_at}
+
+
+@router.get("/aliases")
+def list_aliases(kind: str | None = None, db: Session = Depends(get_db, scope="function"), _=Depends(require(M))):
+    from app.models import DrawingAlias
+    q = select(DrawingAlias).order_by(DrawingAlias.kind, DrawingAlias.canonical, DrawingAlias.alias)
+    if kind:
+        q = q.where(DrawingAlias.kind == kind)
+    return [_alias_out(a) for a in db.scalars(q)]
+
+
+@router.post("/aliases", status_code=201)
+def add_alias(body: AliasIn, db: Session = Depends(get_db, scope="function"), user: User = Depends(require(M))):
+    from app.models import DrawingAlias
+    from app.services import drawing_library as lib
+    try:
+        ak, ck = lib.validate_alias(db, body.kind, body.alias, body.canonical)
+    except ValueError as e:
+        raise HTTPException(409 if ("already" in str(e) or "itself an alias" in str(e)) else 422, str(e))
+    a = DrawingAlias(kind=body.kind, alias=body.alias.strip(), alias_key=ak, canonical=body.canonical.strip(), canonical_key=ck, created_by=user.id)
+    db.add(a)
+    db.flush()
+    audit(db, user, "drawings.alias_add", "drawing_alias", a.id, {"kind": a.kind, "alias": a.alias, "canonical": a.canonical})
+    return _alias_out(a)
+
+
+@router.patch("/aliases/{aid}")
+def edit_alias(aid: int, body: AliasPatch, db: Session = Depends(get_db, scope="function"), user: User = Depends(require(M))):
+    from app.models import DrawingAlias
+    from app.services import drawing_library as lib
+    a = db.get(DrawingAlias, aid)
+    if not a:
+        raise HTTPException(404, "Alias not found")
+    alias, canonical = body.alias or a.alias, body.canonical or a.canonical
+    try:
+        ak, ck = lib.validate_alias(db, a.kind, alias, canonical, exclude_id=a.id)
+    except ValueError as e:
+        raise HTTPException(409 if ("already" in str(e) or "itself an alias" in str(e)) else 422, str(e))
+    old = {"alias": a.alias, "canonical": a.canonical}
+    a.alias, a.alias_key, a.canonical, a.canonical_key = alias.strip(), ak, canonical.strip(), ck
+    audit(db, user, "drawings.alias_edit", "drawing_alias", a.id, {"from": old, "to": {"alias": a.alias, "canonical": a.canonical}})
+    return _alias_out(a)
+
+
+@router.delete("/aliases/{aid}", status_code=204)
+def delete_alias(aid: int, db: Session = Depends(get_db, scope="function"), user: User = Depends(require(M))):
+    """Removing an alias only changes future matching. Existing approved links are never touched."""
+    from app.models import DrawingAlias
+    a = db.get(DrawingAlias, aid)
+    if not a:
+        raise HTTPException(404, "Alias not found")
+    audit(db, user, "drawings.alias_delete", "drawing_alias", a.id, {"kind": a.kind, "alias": a.alias, "canonical": a.canonical})
+    db.delete(a)
+
+
+@router.get("/library/names")
+def library_names(kind: str = "company", db: Session = Depends(get_db, scope="function"), _=Depends(require(M))):
+    """Folder names found in the registered library folders, with file counts and whether an alias or a known identity covers them -
+    the administrator's worklist for mapping folder names to company / product / variant identities."""
+    from collections import Counter
+    from app.services import drawing_library as lib
+    if kind not in lib.KINDS:
+        raise HTTPException(422, "kind must be company, product or variant")
+    amap = lib.alias_map(db)
+    known = lib.known_company_keys(db, amap) if kind == "company" else {ck for (kd, _ak), ck in amap.items() if kd == kind}
+    folders = {f.id: f for f in db.scalars(select(DrawingFolder).where(DrawingFolder.order_id.is_(None)))}
+    names: Counter = Counter()
+    for fid, rel in db.execute(select(DrawingFile.folder_id, DrawingFile.rel_path).where(DrawingFile.status == "active")):
+        if fid in folders:
+            n = lib.hierarchy(rel)[kind]
+            if n:
+                names[n] += 1
+    out = []
+    for n, c in sorted(names.items(), key=lambda x: x[0].lower()):
+        k = norm(n)
+        out.append({"name": n, "files": c, "alias_of": next((a for (kd, ak), a in amap.items() if kd == kind and ak == k), None),
+                    "mapped": (kind, k) in amap or k in known})
+    return out
+
+
+@router.get("/library/status")
+def library_status(db: Session = Depends(get_db, scope="function"), _=Depends(require(M))):
+    from app.services import drawing_library as lib
+    return lib.library_status(db)
+
+
+@router.get("/library/unmatched")
+def library_unmatched(limit: int = 100, offset: int = 0, db: Session = Depends(get_db, scope="function"), _=Depends(require(M))):
+    """Indexed drawings that are not linked to any component yet (the 'unmatched drawing' warning list)."""
+    from app.services import drawing_library as lib
+    linked = select(ComponentDrawing.drawing_file_id).where(ComponentDrawing.is_active)
+    rows = db.scalars(select(DrawingFile).where(DrawingFile.status == "active", DrawingFile.duplicate_of_id.is_(None), DrawingFile.id.not_in(linked))
+                      .order_by(DrawingFile.rel_path).limit(min(limit, 500)).offset(offset)).all()
+    amap = lib.alias_map(db)
+    folders = {f.id: f for f in db.scalars(select(DrawingFolder))}
+    out = []
+    for f in rows:
+        c = lib.file_context(f, folders.get(f.folder_id), amap)
+        out.append({**_file_dict(f), "company": c["company"], "product": c["product"], "variant": c["variant"], "folder": c["folder"]})
+    return out
+
+
+# ---- V4.2 order drawing manifest -----------------------------------------------------------------------------
+class OrderFolderIn(BaseModel):
+    path: str = Field(min_length=2, max_length=1000)
+    label: str = Field(default="", max_length=200)
+
+
+class MatchIn(BaseModel):
+    include_probable: bool = False      # also link parts with ONE likely file (same drawing, other revision/spelling)
+    rescan: bool = True                 # re-read the order's folders first, so PDFs added meanwhile are seen
+
+
+def _order(db: Session, oid: int) -> Order:
+    order = db.get(Order, oid)
+    if not order:
+        raise HTTPException(404, "Order not found")
+    return order
+
+
+@router.get("/orders/{oid}/manifest")
+def order_manifest(oid: int, db: Session = Depends(get_db, scope="function"), _=Depends(require(M))):
+    """The order's drawing list (from the Excel 'pdf name' column) against the PDFs in its drawing folder(s): which parts are linked,
+    which have an exact / probable / ambiguous match, which PDFs are missing, and which PDFs in the folder nothing asks for."""
+    return od.manifest(db, _order(db, oid))
+
+
+@router.put("/orders/{oid}/folder")
+def set_order_folder(oid: int, body: OrderFolderIn, db: Session = Depends(get_db, scope="function"), user: User = Depends(require(M))):
+    """Choose the folder (inside the approved root) that holds this order's PDFs - at any time, before or after production starts.
+    The folder is scanned straight away and exact matches are linked."""
+    order = _order(db, oid)
+    try:
+        att = od.attach_folder(db, user, order, body.path, body.label)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    return {**att, "manifest": od.manifest(db, order)}
+
+
+@router.delete("/orders/{oid}/folder")
+def remove_order_folder(oid: int, folder_id: int, subpath: str = "", db: Session = Depends(get_db, scope="function"),
+                        user: User = Depends(require(M))):
+    """Stop using a folder for this order. Drawings already linked to parts stay linked; nothing is deleted."""
+    order = _order(db, oid)
+    if not od.detach_folder(db, user, order, folder_id, subpath):
+        raise HTTPException(404, "This folder is not attached to the order")
+    return od.manifest(db, order)
+
+
+@router.post("/orders/{oid}/match")
+def match_order(oid: int, body: MatchIn | None = None, db: Session = Depends(get_db, scope="function"), user: User = Depends(require(M))):
+    """Re-scan the order's folders, link every part with an exact name match (and, when asked, the single probable ones), report the rest."""
+    body = body or MatchIn()
+    order = _order(db, oid)
+    scopes = svc.order_scopes(db, oid)
+    if not scopes:
+        raise HTTPException(422, "Choose this order's drawing folder first")
+    if body.rescan:
+        for fid in {fid for fid, _ in scopes}:
+            f = db.get(DrawingFolder, fid)
+            if f and f.is_active:
+                svc.scan_folder(db, f, user)
+    linked = od.auto_link_order(db, user, order, include_probable=body.include_probable)
+    return {"linked": linked, "manifest": od.manifest(db, order)}
+
+
 @router.get("/orders/{oid}/availability")
 def order_availability(oid: int, db: Session = Depends(get_db, scope="function"), user: User = Depends(require("orders.read"))):
     """Drawing availability of every part of an order. Workers get states and plain messages only (never server paths or
@@ -170,8 +374,11 @@ def scan(folder_id: int | None = None, full: bool = False, db: Session = Depends
         f = db.get(DrawingFolder, folder_id)
         if not f or not f.is_active:
             raise HTTPException(404, "Folder not found")
-        return [svc.scan_folder(db, f, user, full)]
-    return svc.scan_all(db, user, full)
+        rep = [svc.scan_folder(db, f, user, full)]
+        from app.services.drawing_library import record_scan
+        record_scan(db, rep, "manual")
+        return rep
+    return svc.scan_all(db, user, full, trigger="manual")
 
 
 # ---- search / metadata ---------------------------------------------------------------------------------------
@@ -248,15 +455,16 @@ def unlink(lid: int, reason: str = "", db: Session = Depends(get_db, scope="func
 
 
 @router.get("/components/{cid}/suggestions")
-def comp_suggestions(cid: int, db: Session = Depends(get_db, scope="function"), _=Depends(require(M))):
+def comp_suggestions(cid: int, scope: str = "order", db: Session = Depends(get_db, scope="function"), _=Depends(require(M))):
+    """scope=order (default): only the order's drawing folder(s) when it has any; scope=all: every registered folder."""
     comp = db.get(Component, cid)
     if not comp:
         raise HTTPException(404, "Component not found")
-    return svc.suggestions(db, comp)
+    return svc.suggestions(db, comp, scope=scope)
 
 
 @router.get("/orders/{oid}/suggestions")
-def order_suggestions(oid: int, db: Session = Depends(get_db, scope="function"), _=Depends(require(M))):
+def order_suggestions(oid: int, scope: str = "order", db: Session = Depends(get_db, scope="function"), _=Depends(require(M))):
     """Per component: linked / unique match / several matches (admin must choose) / no drawing found."""
     order = db.get(Order, oid)
     if not order:
@@ -265,7 +473,7 @@ def order_suggestions(oid: int, db: Session = Depends(get_db, scope="function"),
     out = []
     for c in comps:
         cur = svc.active_link(db, c.id)
-        sug = [] if cur else svc.suggestions(db, c)
+        sug = [] if cur else svc.suggestions(db, c, scope=scope)
         exact = [s for s in sug if s["score"] == 1.0]
         status = ("linked" if cur else "unique_match" if exact and exact[0]["unique_exact"] else
                   "choose" if sug else "no_drawing_found")
@@ -279,7 +487,7 @@ def link_unique(oid: int, db: Session = Depends(get_db, scope="function"), user:
     """Admin-triggered: links only components with exactly one exact match (identical copies count as one).
     Everything uncertain is left for the admin to choose."""
     linked, skipped = [], []
-    for item in order_suggestions(oid, db, user):
+    for item in order_suggestions(oid, "order", db, user):
         if item["status"] == "unique_match":
             svc.link_drawing(db, user, db.get(Component, item["component_id"]),
                              db.get(DrawingFile, item["candidates"][0]["drawing_file_id"]), reason="bulk unique exact match")
@@ -292,8 +500,10 @@ def link_unique(oid: int, db: Session = Depends(get_db, scope="function"), user:
 # ---- worker-facing -------------------------------------------------------------------------------------------
 @router.get("/my-tasks")
 def my_tasks(db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)):
-    """My open assigned steps with the drawing state of each part (for the Worker Mode task list)."""
-    rows = db.scalars(select(ComponentProcess).where(ComponentProcess.assigned_user_id == user.id,
+    """My open steps (led OR joined - shared work) with the drawing state of each part (for the Worker Mode task list)."""
+    from app.models.production import TaskParticipant
+    joined = select(TaskParticipant.component_process_id).where(TaskParticipant.user_id == user.id)
+    rows = db.scalars(select(ComponentProcess).where(or_(ComponentProcess.assigned_user_id == user.id, ComponentProcess.id.in_(joined)),
                                                      ComponentProcess.is_enabled.is_(True),
                                                      ComponentProcess.status.notin_(svc.CLOSED))).all()
     out = []

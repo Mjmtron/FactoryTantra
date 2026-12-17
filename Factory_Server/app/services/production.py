@@ -24,6 +24,7 @@ from app.services.workflow import dependency_state, enabled_steps
 from app.services.xp import level_for_xp
 from app.services import xp_ledger
 from app.services import anomaly, skills
+from app.core.permissions import NON_FLOOR_ROLES
 
 REJECTION_MODES = ("subtract", "remake")
 
@@ -49,15 +50,24 @@ def in_scope(db: Session, user: User, step: ComponentProcess) -> bool:
         DepartmentProcess.process_id == step.process_id)))
     if not depts:
         return True
-    return bool(user.employee and user.employee.department_id in depts)
+    if user.employee and user.employee.department_id in depts:
+        return True
+    from app.services import task_departments as td        # V4.2: a department the task was opened to may manage it too
+    return bool(user.employee and user.employee.department_id in td.extra_department_ids(db, step.id))
 
 
-def _authorise_update(db: Session, user: User, step: ComponentProcess):
+def _authorise_update(db: Session, user: User, step: ComponentProcess, join: bool = True):
     if has(user, "production.update_any") and in_scope(db, user, step):
         return
-    if has(user, "production.update_own") and step.assigned_user_id == user.id:
-        return
-    raise HTTPException(403, "You are not assigned to this task")
+    if has(user, "production.update_own"):
+        from app.services import task_sharing as ts
+        if step.assigned_user_id == user.id or ts.is_participant(db, step.id, user.id):
+            return
+        if ts.is_department_member(db, user, step):       # v4.1: shared work - the first update by a department member makes them a participant
+            if join:
+                ts.ensure_participant(db, step, user, "first_update")
+            return
+    raise HTTPException(403, "You are not eligible for this task (it belongs to another department)")
 
 
 # --------------------------------------------------------------------------- status & roll-ups
@@ -119,6 +129,11 @@ def assign_unchecked(db: Session, step: ComponentProcess, assignee_id: int | Non
     if changed and previous and previous != assignee_id:
         notify_users(db, [previous], "task_unassigned", "Task reassigned",
                      f"{step.process.name}: {step.component.name} was reassigned", {"step_id": step.id})
+    if assignee_id:     # v4.1: the assignee is a participant too (previous assignees stay participants - history is never removed)
+        from app.services import task_sharing as ts
+        a = db.get(User, assignee_id)
+        if a:
+            ts.ensure_participant(db, step, a, "admin_assign", record_audit=False)
     if changed and assignee_id:
         notify_users(db, [assignee_id], "task_assigned", "New task assigned",
                      f"{step.process.name}: {step.component.name}", {"step_id": step.id})
@@ -198,7 +213,7 @@ def block_step(db: Session, step_id: int, user: User, blocked: bool, reason: str
 
 def mark_completed(db: Session, step_id: int, user: User):
     step = get_step_locked(db, step_id)
-    _authorise_update(db, user, step)
+    _authorise_update(db, user, step, join=step.status != "completed")   # pressing "complete" on a finished task is not work
     if step.pending_qty > 0:
         raise HTTPException(409, f"{step.pending_qty} piece(s) still pending - update progress first")
     prior = step.status
@@ -233,6 +248,10 @@ def _after_status_change(db: Session, step: ComponentProcess, user: User):
     grouped progress / one completion notice / handover to the next stage / order-based XP (services/handover.py)."""
     if step.status == "completed":
         step.completed_at = step.completed_at or _now()
+        # v4.1: record WHO completed it. This hook only runs when the status actually CHANGES to completed, so a repeated
+        # "complete" is a no-op and never creates a second record; earlier history is untouched.
+        from app.services.audit import audit
+        audit(db, user, "task.completed", "component_process", step.id, {"completed_by": user.id, "process": step.process.name})
         _clear_working(db, step)
         from app.services import handover
         handover.after_step_completed(db, step, user)
@@ -378,7 +397,7 @@ def _consume_material(db: Session, step: ComponentProcess, user: User, good: int
 
 def _award(db: Session, user: User, pieces: int):
     emp = db.scalar(select(Employee).where(Employee.user_id == user.id))
-    if not emp or user.role.name == "owner":   # the owner never earns XP, streaks or achievements
+    if not emp or user.is_non_floor:   # the owner never earns XP, streaks or achievements
         return
     today = date.today()
     last = emp.last_active_date.date() if emp.last_active_date else None

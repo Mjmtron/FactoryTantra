@@ -45,12 +45,34 @@ ALL_PERMISSIONS = {
     "labels.print": "Generate QR cutout labels for orders",
 }
 
-_ALL = set(ALL_PERMISSIONS)
+# V4.0 Developer role: TECHNICAL permissions only. They are kept apart from business permissions: the owner role does
+# not receive them automatically, and the developer role holds none of the business permissions (no finance, no order edits).
+DEV_PERMISSIONS = {
+    "dev.health": "Developer: view system health, versions, background tasks and emergency diagnostics",
+    "dev.errors": "Developer: view the Error Centre (redacted diagnostics)",
+    "dev.api": "Developer: API Explorer (list routes, perform restricted GET probes)",
+    "dev.database": "Developer: read-only Database Inspector and integrity checks",
+    "dev.network": "Developer: Network Monitor (Tailscale status, reachability)",
+    "dev.maintenance": "Developer: run health checks, trigger backups, inspect backups and the drawing scanner",
+    "dev.service": "Developer: restart the backend service (confirmation + audit required)",
+}
+ALL_PERMISSIONS.update(DEV_PERMISSIONS)
+
+# Roles that run the factory but are not factory-floor employees: no XP, no streaks, no task assignment, no preferences.
+NON_FLOOR_ROLES = ("owner", "developer")
+
+_ALL = set(ALL_PERMISSIONS) - set(DEV_PERMISSIONS)
+
+# v4.3: the Developer role runs the factory (orders, production, employees, departments, inventory, sheets, configuration,
+# monitoring) EXACTLY like the owner EXCEPT these. Money and irreversible actions stay with the owner, and only the owner can
+# assign roles or hand these permissions to anybody (enforced in app/api/users.py, not just hidden in the UI).
+OWNER_ONLY_PERMISSIONS = {"finance.read", "finance.write", "users.delete"}
 # Exactly three user roles (v2.1): owner, admin, employee. The former "supervisor" and "worker" roles are gone:
 # supervisors were converted to employees by migration 0004 and "worker" was renamed "employee".
 DEFAULT_ROLES = {
     # name: (rank, permissions)
     "owner": (100, _ALL),
     "admin": (80, _ALL - {"system.configure", "audit.read", "xp.configure", "finance.read", "finance.write"}),
+    "developer": (90, set(DEV_PERMISSIONS) | (_ALL - OWNER_ONLY_PERMISSIONS)),
     "employee": (10, {"orders.read", "production.update_own", "machines.read", "machines.report", "tasks.claim"}),
 }

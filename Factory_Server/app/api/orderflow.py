@@ -5,12 +5,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.api.deps import current_user, has, require
+from app.core.permissions import NON_FLOOR_ROLES
 from app.core.db import get_db
 from app.models import Component, Order, OrderXpAward, Suborder, User
 from app.services import inspection as insp
 from app.services import labels as lbl
 from app.services import order_board as board_svc
-from app.services import order_ops, order_xp
+from app.services import order_claims, order_ops, order_xp
 from app.services.order_ops import update_mode
 
 router = APIRouter(tags=["orderflow"])
@@ -37,9 +38,37 @@ def my_workspace(db: Session = D, user: User = Depends(require("orders.read"))):
     return board_svc.workspace(db, user)
 
 
+@router.get("/orders/upcoming")
+def upcoming_orders(db: Session = D, user: User = Depends(require("tasks.claim"))):
+    """v4.3: upcoming whole orders (previous stage not finished yet) that I may reserve for my own stage(s)."""
+    return order_claims.upcoming(db, user)
+
+
+class ClaimIn(BaseModel):
+    process_id: int | None = None
+
+
+@router.post("/orders/{oid}/claim")
+def claim_order(oid: int, body: ClaimIn | None = None, db: Session = D, user: User = Depends(require("tasks.claim"))):
+    return order_claims.claim(db, user, oid, body.process_id if body else None)
+
+
+@router.get("/orders/{oid}/claims")
+def order_claim_list(oid: int, db: Session = D, _=Depends(require("orders.read"))):
+    _order(db, oid)
+    return order_claims.for_order(db, oid)
+
+
+@router.delete("/order-claims/{claim_id}")
+def release_claim(claim_id: int, db: Session = D, user: User = Depends(current_user)):
+    return order_claims.release(db, user, claim_id)
+
+
 @router.get("/orders/{oid}/overview")
-def order_overview(oid: int, process_id: int | None = None, db: Session = D, _=Depends(require("orders.read"))):
-    return board_svc.overview(db, _order(db, oid), process_id)
+def order_overview(oid: int, process_id: int | None = None, q: str = Query("", max_length=100), limit: int | None = Query(None, ge=1, le=1000),
+                   db: Session = D, _=Depends(require("orders.read"))):
+    """Order details. `?q=` searches the parts of THIS order only (drawing no., part name, item no., description, PDF name)."""
+    return board_svc.overview(db, _order(db, oid), process_id, q, limit)
 
 
 @router.get("/orders/{oid}/timeline")
@@ -144,6 +173,14 @@ def put_order_xp(body: dict, db: Session = D, _=Depends(require("xp.configure"))
         return {"config": order_xp.set_config(db, body)}
     except ValueError as e:
         raise HTTPException(422, str(e))
+
+
+@router.get("/xp/pending")
+def xp_pending(db: Session = D, user: User = Depends(current_user)):
+    """v4.1: my carried-over XP and an estimate of what I will get on stages I have worked on that are not finished yet."""
+    if user.is_non_floor:
+        return {"enabled": False}
+    return {"enabled": True, **order_xp.pending_for_user(db, user)}
 
 
 @router.get("/orders/{oid}/xp")

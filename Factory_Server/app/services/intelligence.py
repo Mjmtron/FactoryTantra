@@ -10,6 +10,8 @@ from app.models import (Achievement, Component, ComponentProcess, Department, Em
 from app.services import assignment as asg
 from app.services import performance as perf
 from app.services import skills as sk
+from app.core.permissions import NON_FLOOR_ROLES
+from app.models.auth import non_floor_sql
 
 
 def _now():
@@ -32,7 +34,7 @@ def build(db: Session, days: int = 30) -> dict:
     since = _now() - timedelta(days=days)
     procs = {p.id: p.name for p in db.scalars(select(Process))}
     people = {u.id: u for u in db.scalars(select(User).join(Role, Role.id == User.role_id)
-                                          .where(User.is_active.is_(True), Role.name != "owner"))}
+                                          .where(User.is_active.is_(True), ~non_floor_sql()))}
     emps = {e.user_id: e for e in db.scalars(select(Employee))}
     rows = perf.effective_rows(db, since)
 

@@ -1,0 +1,43 @@
+{
+  "id": "admin-orders",
+  "title": "Creating and managing orders",
+  "description": "Orders, products and parts.",
+  "roles": [
+    "admin",
+    "owner"
+  ],
+  "module": "orders",
+  "version": "4.0.0",
+  "tags": [
+    "order",
+    "product",
+    "component",
+    "part"
+  ],
+  "errors": [],
+  "related": [
+    "admin-excel-import",
+    "admin-drawing-vault",
+    "admin-qr-labels"
+  ],
+  "tutorial": "first-order",
+  "verification": "tested",
+  "steps": [
+    {
+      "title": "Structure",
+      "body": "An **order** belongs to a company and contains **products**; each product contains **parts** (components) with material, thickness, size and required quantity. Production steps are created per part."
+    },
+    {
+      "title": "Create an order",
+      "body": "Open **Orders**, choose **New order**, pick the company, enter the order number, due date and priority (1 is most urgent). Parts are normally added by **Excel Import**."
+    },
+    {
+      "title": "Open an order",
+      "body": "Click a row. You see progress, pieces done, bending parts and the parts table. If you manage drawings, each part also shows its drawing state."
+    },
+    {
+      "title": "Archive",
+      "body": "Finished orders can be archived from Storage Management; tick **Archived** in the list to see them."
+    }
+  ]
+}

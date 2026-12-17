@@ -3,7 +3,7 @@
  Prerequisites: Python 3.10+ (python.org, tick "Add to PATH") and PostgreSQL 14+ (EnterpriseDB installer; remember the
  'postgres' superuser password). Then:
    powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1 -OwnerUser owner -OwnerName "Factory Owner"
- Optional: -Service installs auto-start at boot (Task Scheduler) and a nightly backup task.
+ Optional: -Service also runs scripts\install_service.ps1 (dedicated service account, start at Windows start-up, nightly backup, firewall, power settings).
  NOTE: written to be reviewed. Not run on Windows by its author; V3.0.1 fixes a failure seen on a real Windows PC (existing role + kept .env). It now asks for the postgres password once, resets the tantra role's password to the one in .env when the role already exists, and stops at the first failing step.
 #>
 param(
@@ -73,15 +73,8 @@ if ($LASTEXITCODE -eq 0) {
 }
 
 if ($Service) {
-  Say "Auto-start at boot + nightly backup"
-  $dir = (Get-Location).Path
-  $act = New-ScheduledTaskAction -Execute (Get-Command $py).Source -Argument "-m uvicorn app.main:app --host 0.0.0.0 --port $Port --proxy-headers" -WorkingDirectory $dir
-  $trg = New-ScheduledTaskTrigger -AtStartup
-  $set = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero)
-  Register-ScheduledTask -TaskName "FactoryTantraServer" -Action $act -Trigger $trg -Settings $set -User "SYSTEM" -RunLevel Highest -Force | Out-Null
-  Start-ScheduledTask -TaskName "FactoryTantraServer"
-  $bAct = New-ScheduledTaskAction -Execute (Get-Command $py).Source -Argument "-m scripts.backup" -WorkingDirectory $dir
-  Register-ScheduledTask -TaskName "FactoryTantraBackup" -Action $bAct -Trigger (New-ScheduledTaskTrigger -Daily -At 2am) -User "SYSTEM" -RunLevel Highest -Force | Out-Null
+  Say "Auto-start at Windows start-up, nightly backup, firewall (scripts\install_service.ps1)"
+  & "$PSScriptRoot\install_service.ps1" -Port $Port -ConfigurePower
 }
-Say "Done. Start: .\scripts\start.ps1 (or double-click start_server.bat in this folder)   Health: .\scripts\health.ps1   Docs: http://<this-pc-ip>:$Port/docs"
+Say "Done. Start: .\scripts\start_server.ps1   Status: .\scripts\server_status.ps1   Health: .\scripts\health_check.ps1   Desktop app: http://localhost:$Port/desktop/"
 Write-Host "Reminder: allow inbound TCP $Port in Windows Firewall only for your LAN/VPN, never the public internet."

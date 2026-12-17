@@ -82,7 +82,7 @@ def _authorise(db: Session, user: User, step: ComponentProcess) -> tuple[str | N
     if step.assigned_user_id == user.id and has(user, "production.update_own"):
         return None, "", False
     if step.assigned_user_id is None and has(user, "production.update_own") and prod.in_scope(db, user, step) \
-            and asg.can_user_work(db, user, step.process_id):
+            and asg.can_user_work_step(db, user, step):
         return None, "", True
     if step.assigned_user_id is not None and step.assigned_user_id != user.id:
         other = db.get(User, step.assigned_user_id)
