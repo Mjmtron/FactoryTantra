@@ -5,6 +5,7 @@ import '../../core/util/json_util.dart';
 import '../../state/app_state.dart';
 import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
+import 'worker_profile_screen.dart';
 
 /// Employees (create / deactivate) and machines (register / report faults / maintenance).
 class TeamScreen extends StatelessWidget {
@@ -36,13 +37,15 @@ class _PeopleTab extends StatelessWidget {
     final app = context.read<AppState>();
     final roles = asMapList(await app.api.get('/roles'));
     final depts = asMapList(await app.api.get('/departments'));
+    final titles = asMapList(await app.api.get('/job-titles'));
     if (!context.mounted) return;
     final user = TextEditingController();
     final name = TextEditingController();
     final pass = TextEditingController();
     final station = TextEditingController();
-    String role = 'worker';
+    String role = 'employee';
     int? dept;
+    int? jobTitle;
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => StatefulBuilder(
@@ -61,7 +64,7 @@ class _PeopleTab extends StatelessWidget {
                   items: [
                     for (final r in roles) DropdownMenuItem(value: asStr(r['name']), child: Text(asStr(r['name']))),
                   ],
-                  onChanged: (v) => set(() => role = v ?? 'worker'),
+                  onChanged: (v) => set(() => role = v ?? 'employee'),
                 ),
                 const SizedBox(height: 10),
                 DropdownButtonFormField<int>(
@@ -71,6 +74,15 @@ class _PeopleTab extends StatelessWidget {
                     for (final d in depts) DropdownMenuItem(value: asInt(d['id']), child: Text(asStr(d['name']))),
                   ],
                   onChanged: (v) => set(() => dept = v),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<int>(
+                  initialValue: jobTitle,
+                  decoration: const InputDecoration(labelText: 'Job title (designation)'),
+                  items: [
+                    for (final t in titles) DropdownMenuItem(value: asInt(t['id']), child: Text(asStr(t['name']))),
+                  ],
+                  onChanged: (v) => set(() => jobTitle = v),
                 ),
                 const SizedBox(height: 10),
                 Field('Workstation', station),
@@ -92,6 +104,7 @@ class _PeopleTab extends StatelessWidget {
           'full_name': name.text.trim(),
           'role': role,
           if (dept != null) 'department_id': dept,
+          if (jobTitle != null) 'job_title_id': jobTitle,
           'workstation': station.text.trim(),
         });
         app.tick++;
@@ -151,6 +164,9 @@ class _PeopleTab extends StatelessWidget {
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Card(
                   child: ListTile(
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => WorkerProfileScreen(userId: asInt(u['id']))),
+                    ),
                     leading: CircleAvatar(
                       backgroundColor: (asBool(u['is_active'], true) ? Palette.amber : Palette.muted).withOpacity(0.2),
                       child: Text('${asInt(u['level'], 1)}', style: const TextStyle(fontWeight: FontWeight.w900)),
@@ -160,7 +176,7 @@ class _PeopleTab extends StatelessWidget {
                       style: TextStyle(decoration: asBool(u['is_active'], true) ? null : TextDecoration.lineThrough),
                     ),
                     subtitle: Text(
-                      '${asStr(u['role'])}${u['department'] != null ? ' | ${u['department']}' : ''} | ${asInt(u['xp'])} XP',
+                      '${u['job_title'] != null ? '${u['job_title']} | ' : ''}${asStr(u['role'])}${u['department'] != null ? ' | ${u['department']}' : ''} | ${asInt(u['xp'])} XP',
                     ),
                     trailing: app.can('users.deactivate') && asInt(u['id']) != app.user!.id
                         ? PopupMenuButton<String>(

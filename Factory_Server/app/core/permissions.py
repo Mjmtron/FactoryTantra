@@ -26,15 +26,20 @@ ALL_PERMISSIONS = {
     "notifications.send": "Send messages to users",
     "audit.read": "View audit logs",
     "system.configure": "Roles, permissions, departments, materials, backups",
+    "employees.award": "Give bonus XP (extra credits) to employees",
+    "jobtitles.write": "Create/edit job titles and link them to stages",
+    "tasks.auto_assign": "Run and configure automatic job assignment",
+    "users.delete": "Permanently delete accounts that never had any activity",
+    "tasks.claim": "Claim eligible unassigned tasks for yourself",
+    "materials.configure": "Configure materials, grades, thicknesses and sheet sizes",
 }
 
 _ALL = set(ALL_PERMISSIONS)
+# Exactly three user roles (v2.1): owner, admin, employee. The former "supervisor" and "worker" roles are gone:
+# supervisors were converted to employees by migration 0004 and "worker" was renamed "employee".
 DEFAULT_ROLES = {
     # name: (rank, permissions)
     "owner": (100, _ALL),
-    "admin": (80, _ALL - {"system.configure", "users.deactivate", "audit.read"}),
-    "supervisor": (50, {"orders.read", "inventory.read", "employees.read", "tasks.assign", "production.update_any",
-                        "production.update_own", "machines.read", "machines.report", "reports.read",
-                        "notifications.send"}),
-    "worker": (10, {"orders.read", "production.update_own", "machines.read", "machines.report"}),
+    "admin": (80, _ALL - {"system.configure", "audit.read"}),
+    "employee": (10, {"orders.read", "production.update_own", "machines.read", "machines.report", "tasks.claim"}),
 }

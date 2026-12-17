@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/util/connection_state.dart';
 import '../../core/sync/queued_op.dart';
 import '../../state/app_state.dart';
 import '../../ui/theme.dart';
@@ -45,11 +46,33 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
               SectionCard(
                 child: Row(
                   children: [
-                    Icon(app.online ? Icons.wifi : Icons.wifi_off, color: app.online ? Palette.green : Palette.red),
+                    Icon(
+                      switch (app.connState) {
+                        ConnState.connected => Icons.wifi,
+                        ConnState.reconnecting => Icons.sync_problem,
+                        ConnState.deviceOffline => Icons.wifi_off,
+                        ConnState.serverUnavailable => Icons.cloud_off,
+                      },
+                      color: app.connState == ConnState.connected
+                          ? Palette.green
+                          : app.connState == ConnState.reconnecting
+                              ? Palette.amber
+                              : Palette.red,
+                    ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: Text(
-                        app.online ? 'Connected to the factory server' : 'Offline - work is saved on this phone',
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(connStateLabel(app.connState), style: const TextStyle(fontWeight: FontWeight.w800)),
+                          Text(connStateExplain(app.connState), style: const TextStyle(fontSize: 12, color: Palette.muted)),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Last connection to the factory server: ${sinceText(app.lastServerOk, DateTime.now())}\n'
+                            'Waiting to sync: ${pending.length}   |   Failed: ${conflicts.length}',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ],
                       ),
                     ),
                     FilledButton(

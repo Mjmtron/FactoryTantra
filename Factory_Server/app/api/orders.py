@@ -14,7 +14,8 @@ from app.services import workflow as wf
 from app.services.audit import audit
 from app.services.events import emit
 from app.services.notify import notify_permission, notify_users
-from app.services.production import compute_status, recompute_component, recompute_order_status
+from app.services.components import apply_component_changes, notify_delivery_changed
+from app.services.production import recompute_component, recompute_order_status
 
 router = APIRouter(tags=["orders"])
 
@@ -39,7 +40,9 @@ def comp_out(c: Component, steps: bool = False) -> dict:
            "required_qty": c.required_qty, "completed_qty": c.completed_qty, "rejected_qty": c.rejected_qty,
            "rework_qty": c.rework_qty, "written_off_qty": c.written_off_qty, "pending_qty": max(eff - c.completed_qty, 0),
            "progress_pct": round(100 * min(c.completed_qty, eff) / eff, 1) if eff else 100.0,
-           "delivery_date": c.delivery_date, "priority": c.priority}
+           "delivery_date": c.delivery_date, "priority": c.priority, "part_number": c.part_number,
+           "drawing_revision": c.drawing_revision, "description": c.description, "lifecycle": c.lifecycle,
+           "sheet_length_mm": c.sheet_length_mm, "sheet_width_mm": c.sheet_width_mm}
     if steps:
         out["steps"] = [step_out(s) for s in sorted(c.steps, key=lambda s: s.sequence)]
     return out
@@ -81,14 +84,14 @@ def _get(db, model, id_, label):
 
 # ----------------------------------------------------------------------------- companies
 @router.get("/companies")
-def list_companies(db: Session = Depends(get_db), _=Depends(require("orders.read"))):
+def list_companies(db: Session = Depends(get_db, scope="function"), _=Depends(require("orders.read"))):
     return [{"id": c.id, "name": c.name, "contact_person": c.contact_person, "contact_details": c.contact_details,
              "address": c.address, "notes": c.notes, "is_active": c.is_active}
             for c in db.scalars(select(Company).order_by(Company.name))]
 
 
 @router.post("/companies", status_code=201)
-def create_company(body: CompanyIn, db: Session = Depends(get_db), u: User = Depends(require("orders.write"))):
+def create_company(body: CompanyIn, db: Session = Depends(get_db, scope="function"), u: User = Depends(require("orders.write"))):
     if db.scalar(select(Company).where(func.lower(Company.name) == body.name.lower())):
         raise HTTPException(409, "Company already exists")
     c = Company(**body.model_dump())
@@ -99,7 +102,7 @@ def create_company(body: CompanyIn, db: Session = Depends(get_db), u: User = Dep
 
 
 @router.patch("/companies/{cid}")
-def patch_company(cid: int, body: CompanyPatch, db: Session = Depends(get_db),
+def patch_company(cid: int, body: CompanyPatch, db: Session = Depends(get_db, scope="function"),
                   u: User = Depends(require("orders.write"))):
     c = _get(db, Company, cid, "Company")
     for k, v in body.model_dump(exclude_unset=True).items():
@@ -112,7 +115,7 @@ def patch_company(cid: int, body: CompanyPatch, db: Session = Depends(get_db),
 # ----------------------------------------------------------------------------- orders
 @router.get("/orders")
 def list_orders(company_id: int | None = None, status: str | None = None, search: str | None = None,
-                limit: int = 200, offset: int = 0, db: Session = Depends(get_db), _=Depends(require("orders.read"))):
+                limit: int = 200, offset: int = 0, db: Session = Depends(get_db, scope="function"), _=Depends(require("orders.read"))):
     q = select(Order).order_by(Order.expected_delivery.nulls_last(), Order.id.desc())
     if company_id:
         q = q.where(Order.company_id == company_id)
@@ -124,7 +127,7 @@ def list_orders(company_id: int | None = None, status: str | None = None, search
 
 
 @router.post("/orders", status_code=201)
-def create_order(body: OrderIn, db: Session = Depends(get_db), u: User = Depends(require("orders.write"))):
+def create_order(body: OrderIn, db: Session = Depends(get_db, scope="function"), u: User = Depends(require("orders.write"))):
     _get(db, Company, body.company_id, "Company")
     if db.scalar(select(Order).where(Order.order_number == body.order_number)):
         raise HTTPException(409, "Order number already exists")
@@ -139,12 +142,12 @@ def create_order(body: OrderIn, db: Session = Depends(get_db), u: User = Depends
 
 
 @router.get("/orders/{oid}")
-def get_order(oid: int, db: Session = Depends(get_db), _=Depends(require("orders.read"))):
+def get_order(oid: int, db: Session = Depends(get_db, scope="function"), _=Depends(require("orders.read"))):
     return order_out(db, _get(db, Order, oid, "Order"), detail=True)
 
 
 @router.patch("/orders/{oid}")
-def patch_order(oid: int, body: OrderPatch, db: Session = Depends(get_db), u: User = Depends(require("orders.write"))):
+def patch_order(oid: int, body: OrderPatch, db: Session = Depends(get_db, scope="function"), u: User = Depends(require("orders.write"))):
     o = _get(db, Order, oid, "Order")
     d = body.model_dump(exclude_unset=True)
     old_date = o.expected_delivery
@@ -152,18 +155,13 @@ def patch_order(oid: int, body: OrderPatch, db: Session = Depends(get_db), u: Us
         setattr(o, k, v)
     audit(db, u, "order.update", "order", o.id, {k: str(v) for k, v in d.items()})
     if "expected_delivery" in d and d["expected_delivery"] != old_date:
-        worker_ids = db.scalars(select(ComponentProcess.assigned_user_id).join(Component).join(Suborder)
-                                .where(Suborder.order_id == o.id, ComponentProcess.assigned_user_id.is_not(None))).all()
-        notify_users(db, set(worker_ids), "delivery_changed", f"Delivery date changed: {o.order_number}",
-                     f"New date: {o.expected_delivery}", {"order_id": o.id})
-        notify_permission(db, "tasks.assign", "delivery_changed", f"Delivery date changed: {o.order_number}",
-                          f"{old_date} -> {o.expected_delivery}", {"order_id": o.id})
+        notify_delivery_changed(db, o, old_date)
     emit(db, "order.updated", {"order_id": o.id}, permission="orders.read")
     return order_out(db, o, detail=True)
 
 
 @router.post("/orders/{oid}/suborders", status_code=201)
-def create_suborder(oid: int, body: SuborderIn, db: Session = Depends(get_db),
+def create_suborder(oid: int, body: SuborderIn, db: Session = Depends(get_db, scope="function"),
                     u: User = Depends(require("orders.write"))):
     o = _get(db, Order, oid, "Order")
     if db.scalar(select(Suborder).where(Suborder.suborder_number == body.suborder_number)):
@@ -176,7 +174,7 @@ def create_suborder(oid: int, body: SuborderIn, db: Session = Depends(get_db),
 
 
 @router.patch("/suborders/{sid}")
-def patch_suborder(sid: int, body: SuborderPatch, db: Session = Depends(get_db),
+def patch_suborder(sid: int, body: SuborderPatch, db: Session = Depends(get_db, scope="function"),
                    u: User = Depends(require("orders.write"))):
     s = _get(db, Suborder, sid, "Suborder")
     for k, v in body.model_dump(exclude_unset=True).items():
@@ -189,7 +187,7 @@ def patch_suborder(sid: int, body: SuborderPatch, db: Session = Depends(get_db),
 # ----------------------------------------------------------------------------- components
 @router.get("/components")
 def list_components(order_id: int | None = None, suborder_id: int | None = None, search: str | None = None,
-                    limit: int = 500, offset: int = 0, db: Session = Depends(get_db), _=Depends(require("orders.read"))):
+                    limit: int = 500, offset: int = 0, db: Session = Depends(get_db, scope="function"), _=Depends(require("orders.read"))):
     q = select(Component).join(Suborder).order_by(Component.id)
     if order_id:
         q = q.where(Suborder.order_id == order_id)
@@ -206,16 +204,16 @@ def _validate_component_refs(db, body):
 
 
 @router.post("/suborders/{sid}/components", status_code=201)
-def create_component(sid: int, body: ComponentIn, db: Session = Depends(get_db),
+def create_component(sid: int, body: ComponentIn, db: Session = Depends(get_db, scope="function"),
                      u: User = Depends(require("orders.write"))):
     sub = _get(db, Suborder, sid, "Suborder")
     _validate_component_refs(db, body)
-    d = body.model_dump(exclude={"process_ids"})
+    d = body.model_dump(exclude={"process_ids", "template_id"})
     d["delivery_date"] = d["delivery_date"] or sub.delivery_date or sub.order.expected_delivery
     c = Component(suborder_id=sub.id, **d)
     db.add(c)
     db.flush()
-    wf.build_default_workflow(db, c, u, body.process_ids)
+    wf.build_default_workflow(db, c, u, body.process_ids, body.template_id)
     db.refresh(c)
     audit(db, u, "component.create", "component", c.id)
     emit(db, "order.updated", {"order_id": sub.order_id}, permission="orders.read")
@@ -223,37 +221,25 @@ def create_component(sid: int, body: ComponentIn, db: Session = Depends(get_db),
 
 
 @router.get("/components/{cid}")
-def get_component(cid: int, db: Session = Depends(get_db), _=Depends(require("orders.read"))):
+def get_component(cid: int, db: Session = Depends(get_db, scope="function"), _=Depends(require("orders.read"))):
     return comp_out(_get(db, Component, cid, "Component"), steps=True)
 
 
 @router.patch("/components/{cid}")
-def patch_component(cid: int, body: ComponentPatch, db: Session = Depends(get_db),
+def patch_component(cid: int, body: ComponentPatch, db: Session = Depends(get_db, scope="function"),
                     u: User = Depends(require("orders.write"))):
     c = _get(db, Component, cid, "Component")
     d = body.model_dump(exclude_unset=True)
     if "material_id" in d and d["material_id"] and not db.get(Material, d["material_id"]):
         raise HTTPException(422, "Material not found")
-    if "required_qty" in d:
-        most = max([s.completed_qty + s.written_off_qty for s in c.steps], default=0)
-        if d["required_qty"] < most:
-            raise HTTPException(409, f"Cannot reduce below {most}: production already recorded")
-        for s in c.steps:
-            s.required_qty = d["required_qty"]
-            s.status = compute_status(s)  # keeps on_hold/blocked, re-derives everything else
-            if s.status != "completed":
-                s.completed_at = None
-    for k, v in d.items():
-        setattr(c, k, v)
-    recompute_component(db, c)
-    recompute_order_status(db, c.suborder.order)
+    apply_component_changes(db, c, d)
     audit(db, u, "component.update", "component", c.id, {k: str(v) for k, v in d.items()})
     emit(db, "order.updated", {"order_id": c.suborder.order_id}, permission="orders.read")
     return comp_out(c, steps=True)
 
 
 @router.delete("/components/{cid}", status_code=204)
-def delete_component(cid: int, db: Session = Depends(get_db), u: User = Depends(require("orders.write"))):
+def delete_component(cid: int, db: Session = Depends(get_db, scope="function"), u: User = Depends(require("orders.write"))):
     c = _get(db, Component, cid, "Component")
     if any(s.completed_qty or s.rejected_qty or s.started_at for s in c.steps):
         raise HTTPException(409, "Production already recorded; cannot delete this component")
@@ -266,7 +252,7 @@ def delete_component(cid: int, db: Session = Depends(get_db), u: User = Depends(
 
 # ----------------------------------------------------------------------------- per-component workflow
 @router.post("/components/{cid}/workflow/steps", status_code=201)
-def add_step(cid: int, body: AddStepIn, db: Session = Depends(get_db), u: User = Depends(require("workflow.configure"))):
+def add_step(cid: int, body: AddStepIn, db: Session = Depends(get_db, scope="function"), u: User = Depends(require("workflow.configure"))):
     c = _get(db, Component, cid, "Component")
     wf.add_step(db, c, body.process_id, u, body.after_step_id)
     emit(db, "workflow.changed", {"component_id": c.id}, permission="orders.read")
@@ -275,7 +261,7 @@ def add_step(cid: int, body: AddStepIn, db: Session = Depends(get_db), u: User =
 
 
 @router.delete("/components/{cid}/workflow/steps/{step_id}")
-def remove_step(cid: int, step_id: int, db: Session = Depends(get_db), u: User = Depends(require("workflow.configure"))):
+def remove_step(cid: int, step_id: int, db: Session = Depends(get_db, scope="function"), u: User = Depends(require("workflow.configure"))):
     c = _get(db, Component, cid, "Component")
     wf.remove_step(db, c, step_id, u)
     emit(db, "workflow.changed", {"component_id": c.id}, permission="orders.read")
@@ -284,7 +270,7 @@ def remove_step(cid: int, step_id: int, db: Session = Depends(get_db), u: User =
 
 
 @router.put("/components/{cid}/workflow/order")
-def reorder_steps(cid: int, body: ReorderIn, db: Session = Depends(get_db),
+def reorder_steps(cid: int, body: ReorderIn, db: Session = Depends(get_db, scope="function"),
                   u: User = Depends(require("workflow.configure"))):
     c = _get(db, Component, cid, "Component")
     wf.reorder(db, c, body.ordered_step_ids, u)
@@ -293,7 +279,7 @@ def reorder_steps(cid: int, body: ReorderIn, db: Session = Depends(get_db),
 
 
 @router.put("/components/{cid}/workflow/steps/{step_id}/enabled")
-def enable_step(cid: int, step_id: int, body: EnableIn, db: Session = Depends(get_db),
+def enable_step(cid: int, step_id: int, body: EnableIn, db: Session = Depends(get_db, scope="function"),
                 u: User = Depends(require("workflow.configure"))):
     c = _get(db, Component, cid, "Component")
     wf.set_step_enabled(db, c, step_id, body.enabled, u)
@@ -303,7 +289,7 @@ def enable_step(cid: int, step_id: int, body: EnableIn, db: Session = Depends(ge
 
 
 @router.post("/components/{cid}/workflow/steps/{step_id}/override")
-def override_step(cid: int, step_id: int, body: OverrideIn, db: Session = Depends(get_db),
+def override_step(cid: int, step_id: int, body: OverrideIn, db: Session = Depends(get_db, scope="function"),
                   u: User = Depends(require("workflow.override"))):
     c = _get(db, Component, cid, "Component")
     step = next((s for s in c.steps if s.id == step_id), None)
@@ -316,7 +302,7 @@ def override_step(cid: int, step_id: int, body: OverrideIn, db: Session = Depend
 
 
 @router.get("/components/{cid}/workflow/history")
-def workflow_history(cid: int, db: Session = Depends(get_db), _=Depends(require("orders.read"))):
+def workflow_history(cid: int, db: Session = Depends(get_db, scope="function"), _=Depends(require("orders.read"))):
     _get(db, Component, cid, "Component")
     rows = db.scalars(select(WorkflowHistory).where(WorkflowHistory.component_id == cid).order_by(WorkflowHistory.id))
     return [{"id": r.id, "action": r.action, "detail": r.detail, "user_id": r.user_id, "at": r.created_at} for r in rows]
@@ -324,7 +310,7 @@ def workflow_history(cid: int, db: Session = Depends(get_db), _=Depends(require(
 
 # ----------------------------------------------------------------------------- material reservation
 @router.post("/orders/{oid}/reserve-material")
-def reserve_material(oid: int, body: ReserveIn, db: Session = Depends(get_db),
+def reserve_material(oid: int, body: ReserveIn, db: Session = Depends(get_db, scope="function"),
                      u: User = Depends(require("orders.write", "inventory.write"))):
     o = _get(db, Order, oid, "Order")
     res = inv.check_and_reserve(db, order_comps(db, o.id), u, body.utilization, body.dry_run)
@@ -334,7 +320,7 @@ def reserve_material(oid: int, body: ReserveIn, db: Session = Depends(get_db),
 
 # ----------------------------------------------------------------------------- duplication
 @router.post("/orders/{oid}/duplicate", status_code=201)
-def duplicate_order(oid: int, body: DuplicateIn, db: Session = Depends(get_db), u: User = Depends(require("orders.write"))):
+def duplicate_order(oid: int, body: DuplicateIn, db: Session = Depends(get_db, scope="function"), u: User = Depends(require("orders.write"))):
     src = _get(db, Order, oid, "Order")
     if db.scalar(select(Order).where(Order.order_number == body.new_order_number)):
         raise HTTPException(409, "Order number already exists")

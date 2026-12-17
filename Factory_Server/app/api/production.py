@@ -1,11 +1,15 @@
 """Task cards, task actions, progress & bulk updates, offline sync replay."""
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import object_session
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.api.deps import current_user, has, require
 from app.core.db import get_db
 from app.models import Component, ComponentProcess, Notification, ProductionLog, Suborder, Order, User
+from app.schemas.auth import AutoAssignIn, AutoAssignSetting, CancelTaskIn, ScheduleIn
 from app.schemas.production import (AssignIn, BlockIn, BulkIn, HoldIn, IssueIn, ProgressIn, SyncBatchIn)
+from app.services import assignment as asg
+from app.services.settings import REQUIRE_MACHINE, require_machine_enabled, AUTO_ASSIGN, auto_assign_enabled, set_setting
 from app.services import production as prod
 from app.services.audit import audit
 from app.services.notify import notify_permission
@@ -22,7 +26,8 @@ def task_out(s: ComponentProcess) -> dict:
             "order_number": o.order_number, "suborder_number": c.suborder.suborder_number,
             "delivery_deadline": c.delivery_date or c.suborder.delivery_date or o.expected_delivery,
             "priority": min(c.priority, c.suborder.priority, o.priority), "stage": s.process.name,
-            "requires_machine": s.process.requires_machine}
+            "requires_machine": s.process.requires_machine,
+            "machine_required": bool(s.process.requires_machine and require_machine_enabled(object_session(s)))}
 
 
 def _task_query():
@@ -32,18 +37,18 @@ def _task_query():
 
 
 @router.get("/tasks/mine")
-def my_tasks(include_done: bool = False, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def my_tasks(include_done: bool = False, db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)):
     q = _task_query().where(ComponentProcess.assigned_user_id == user.id)
     rows = [task_out(s) for s in db.scalars(q).unique()]
     if not include_done:
-        rows = [r for r in rows if r["status"] != "completed"]
+        rows = [r for r in rows if r["status"] not in ("completed", "cancelled")]
     return rows
 
 
 @router.get("/tasks")
 def list_tasks(assigned_user_id: int | None = None, process_id: int | None = None, status: str | None = None,
                order_id: int | None = None, unassigned: bool = False, limit: int = 300, offset: int = 0,
-               db: Session = Depends(get_db), user: User = Depends(require("tasks.assign"))):
+               db: Session = Depends(get_db, scope="function"), user: User = Depends(require("tasks.assign"))):
     q = _task_query()
     if assigned_user_id:
         q = q.where(ComponentProcess.assigned_user_id == assigned_user_id)
@@ -63,44 +68,71 @@ def list_tasks(assigned_user_id: int | None = None, process_id: int | None = Non
 
 
 @router.post("/tasks/{tid}/assign")
-def assign(tid: int, body: AssignIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def assign(tid: int, body: AssignIn, db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)):
     return task_out(prod.assign_step(db, tid, body.assignee_id, body.machine_id, user))
 
 
+@router.get("/tasks/available")
+def available(db: Session = Depends(get_db, scope="function"), user: User = Depends(require("tasks.claim"))):
+    """AVAILABLE TASKS: unassigned tasks this employee is eligible for, most urgent first."""
+    return [{**task_out(s), **extra} for s, extra in asg.available_tasks(db, user)]
+
+
+@router.post("/tasks/{tid}/claim")
+def claim(tid: int, db: Session = Depends(get_db, scope="function"), user: User = Depends(require("tasks.claim"))):
+    """Atomic self-assignment; a concurrent claim by someone else gets 409."""
+    return task_out(asg.claim_task(db, user, tid))
+
+
+@router.post("/tasks/{tid}/cancel")
+def cancel(tid: int, body: CancelTaskIn, db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)):
+    return task_out(prod.cancel_step(db, tid, user, body.reason))
+
+
+@router.patch("/tasks/{tid}/schedule")
+def schedule(tid: int, body: ScheduleIn, db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)):
+    from datetime import date as _d
+    try:
+        dd = _d.fromisoformat(body.delivery_date) if body.delivery_date else None
+    except ValueError:
+        raise HTTPException(422, "delivery_date must be YYYY-MM-DD")
+    return task_out(prod.reschedule_step(db, tid, user, body.priority, dd, bool(body.delivery_date) or body.clear_date))
+
+
 @router.post("/tasks/{tid}/start")
-def start(tid: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def start(tid: int, db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)):
     return task_out(prod.start_step(db, tid, user))
 
 
 @router.post("/tasks/{tid}/hold")
-def hold(tid: int, body: HoldIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def hold(tid: int, body: HoldIn, db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)):
     return task_out(prod.hold_step(db, tid, user, body.on, body.reason))
 
 
 @router.post("/tasks/{tid}/block")
-def block(tid: int, body: BlockIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def block(tid: int, body: BlockIn, db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)):
     return task_out(prod.block_step(db, tid, user, body.blocked, body.reason))
 
 
 @router.post("/tasks/{tid}/complete")
-def complete(tid: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def complete(tid: int, db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)):
     return task_out(prod.mark_completed(db, tid, user))
 
 
 @router.post("/tasks/{tid}/progress")
-def progress(tid: int, body: ProgressIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def progress(tid: int, body: ProgressIn, db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)):
     log = prod.update_progress(db, tid, user, **body.model_dump())
     step = db.get(ComponentProcess, tid)
     return {"log_id": log.id, "xp_awarded": log.xp_awarded, "task": task_out(step)}
 
 
 @router.post("/tasks/bulk-progress")
-def bulk_progress(body: BulkIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def bulk_progress(body: BulkIn, db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)):
     return prod.bulk_update(db, user, [i.model_dump() for i in body.items], body.atomic)
 
 
 @router.post("/tasks/{tid}/report-issue", status_code=201)
-def report_issue(tid: int, body: IssueIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def report_issue(tid: int, body: IssueIn, db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)):
     step = db.get(ComponentProcess, tid)
     if not step:
         raise HTTPException(404, "Task not found")
@@ -113,7 +145,7 @@ def report_issue(tid: int, body: IssueIn, db: Session = Depends(get_db), user: U
 
 
 @router.get("/tasks/{tid}/logs")
-def task_logs(tid: int, db: Session = Depends(get_db), _=Depends(require("orders.read"))):
+def task_logs(tid: int, db: Session = Depends(get_db, scope="function"), _=Depends(require("orders.read"))):
     rows = db.scalars(select(ProductionLog).where(ProductionLog.component_process_id == tid).order_by(ProductionLog.id))
     return [{"id": r.id, "user_id": r.user_id, "completed": r.completed_delta, "rejected": r.rejected_delta,
              "rework": r.rework_delta, "rejection_mode": r.rejection_mode, "status_after": r.status_after,
@@ -122,7 +154,7 @@ def task_logs(tid: int, db: Session = Depends(get_db), _=Depends(require("orders
 
 # ------------------------------------------------------------------------------ offline replay
 @router.post("/sync/batch")
-def sync_batch(body: SyncBatchIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def sync_batch(body: SyncBatchIn, db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)):
     """Replay operations a phone queued while offline. Each op is validated by the SAME rules as a live call
     (the server stays the source of truth) and applied independently:
         applied   - saved
@@ -167,9 +199,62 @@ def sync_batch(body: SyncBatchIn, db: Session = Depends(get_db), user: User = De
 
 
 @router.get("/sync/notifications")
-def missed_notifications(since_id: int = 0, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def missed_notifications(since_id: int = 0, db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)):
     """After reconnecting, a phone asks for everything it missed: GET /sync/notifications?since_id=<last id seen>."""
     rows = db.scalars(select(Notification).where(Notification.user_id == user.id, Notification.id > since_id)
                       .order_by(Notification.id).limit(500))
     return [{"id": n.id, "kind": n.kind, "title": n.title, "body": n.body, "payload": n.payload,
              "is_read": n.is_read, "created_at": n.created_at} for n in rows]
+
+
+# ------------------------------------------------------------------------------ automatic assignment
+@router.post("/tasks/auto-assign")
+def auto_assign_tasks(body: AutoAssignIn, db: Session = Depends(get_db, scope="function"), user: User = Depends(require("tasks.auto_assign"))):
+    """Assign every UNASSIGNED task (optionally limited to one order / stage / list of tasks) to the least-busy eligible
+    employee, lowest XP breaking ties. dry_run=true returns the plan without changing anything."""
+    q = (select(ComponentProcess).join(Component).join(Suborder).join(Order)
+         .where(ComponentProcess.assigned_user_id.is_(None), ComponentProcess.is_enabled.is_(True),
+                ComponentProcess.status.notin_(("completed", "cancelled")), Order.status.in_(["open", "in_progress"])))
+    if body.order_id:
+        q = q.where(Suborder.order_id == body.order_id)
+    if body.process_id:
+        q = q.where(ComponentProcess.process_id == body.process_id)
+    if body.task_ids:
+        q = q.where(ComponentProcess.id.in_(body.task_ids))
+    steps = list(db.scalars(q).unique())
+    res = asg.auto_assign(db, user, steps, body.dry_run)
+    if not body.dry_run:
+        audit(db, user, "task.auto_assign_run", "component_process", "", {"assigned": len(res["assigned"]), "skipped": len(res["unassignable"])})
+    return res
+
+
+@router.get("/employees/workload")
+def employee_workload(process_id: int | None = None, db: Session = Depends(get_db, scope="function"), _=Depends(require("tasks.assign"))):
+    """Eligible employees (for a stage, if given) with open-task count and XP, in the order auto-assign would pick them."""
+    return asg.workload(db, process_id)
+
+
+@router.get("/settings/require-machine")
+def get_require_machine(db: Session = Depends(get_db, scope="function"), _=Depends(current_user)):
+    return {"enabled": require_machine_enabled(db)}
+
+
+@router.put("/settings/require-machine")
+def put_require_machine(body: AutoAssignSetting, db: Session = Depends(get_db, scope="function"), user: User = Depends(require("system.configure"))):
+    """Owner switch: production entries on machine stages must say which machine was used."""
+    set_setting(db, REQUIRE_MACHINE, "true" if body.enabled else "false")
+    audit(db, user, "settings.require_machine", "settings", REQUIRE_MACHINE, {"enabled": body.enabled})
+    return {"enabled": body.enabled}
+
+
+@router.get("/settings/auto-assign")
+def get_auto_assign(db: Session = Depends(get_db, scope="function"), _=Depends(require("tasks.assign"))):
+    return {"enabled": auto_assign_enabled(db)}
+
+
+@router.put("/settings/auto-assign")
+def put_auto_assign(body: AutoAssignSetting, db: Session = Depends(get_db, scope="function"), user: User = Depends(require("tasks.auto_assign"))):
+    """When ON, newly created tasks (new components, imports, duplicated orders, added stages) are assigned automatically."""
+    set_setting(db, AUTO_ASSIGN, "true" if body.enabled else "false")
+    audit(db, user, "settings.auto_assign", "settings", AUTO_ASSIGN, {"enabled": body.enabled})
+    return {"enabled": body.enabled}

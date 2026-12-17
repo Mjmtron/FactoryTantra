@@ -16,7 +16,7 @@ def list_reports(_=Depends(require("reports.read"))):
 
 @router.get("/{kind}")
 def report(kind: str, format: str = "json", date_from: date | None = None, date_to: date | None = None,
-           company_id: int | None = None, department_id: int | None = None, db: Session = Depends(get_db),
+           company_id: int | None = None, department_id: int | None = None, db: Session = Depends(get_db, scope="function"),
            _=Depends(require("reports.read"))):
     if kind not in R.BUILDERS:
         raise HTTPException(404, f"Unknown report. Available: {', '.join(sorted(R.BUILDERS))}")

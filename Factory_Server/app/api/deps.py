@@ -20,7 +20,7 @@ def user_from_token(token: str, db: Session) -> User | None:
     return user if user and user.is_active else None
 
 
-def current_user(cred: HTTPAuthorizationCredentials | None = Depends(bearer), db: Session = Depends(get_db)) -> User:
+def current_user(cred: HTTPAuthorizationCredentials | None = Depends(bearer), db: Session = Depends(get_db, scope="function")) -> User:
     user = user_from_token(cred.credentials, db) if cred else None
     if not user:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired credentials",

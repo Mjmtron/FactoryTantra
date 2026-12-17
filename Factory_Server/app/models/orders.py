@@ -62,6 +62,14 @@ class Component(Base, TimestampMixin):
     length_mm: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
     width_mm: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
     required_qty: Mapped[int] = mapped_column(Integer)
+    # v2.1 permanent identification: `id` is the internal Component ID and never changes.
+    part_number: Mapped[str] = mapped_column(String(100), default="", server_default="")   # customer part number
+    description: Mapped[str] = mapped_column(Text, default="", server_default="")
+    drawing_revision: Mapped[str] = mapped_column(String(30), default="", server_default="")
+    sheet_length_mm: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    sheet_width_mm: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    lifecycle: Mapped[str] = mapped_column(String(12), default="active", server_default="active")  # active/review/cancelled
+    lifecycle_reason: Mapped[str] = mapped_column(Text, default="", server_default="")
     # Final-stage aggregates; maintained by production service from the last enabled process.
     completed_qty: Mapped[int] = mapped_column(Integer, default=0)
     rejected_qty: Mapped[int] = mapped_column(Integer, default=0)
@@ -93,6 +101,7 @@ class Process(Base, TimestampMixin):
     is_final: Mapped[bool] = mapped_column(Boolean, default=False)  # completion here counts toward component completed_qty
     complexity: Mapped[int] = mapped_column(Integer, default=1)  # used by XP formula
     config: Mapped[dict] = mapped_column(JSONB, default=dict)  # process-specific requirements
+    std_minutes_per_piece: Mapped[Decimal] = mapped_column(Numeric(8, 2), default=Decimal("1.00"), server_default="1.00")
 
 
 class ComponentProcess(Base, TimestampMixin):
@@ -119,6 +128,8 @@ class ComponentProcess(Base, TimestampMixin):
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     notes: Mapped[str] = mapped_column(Text, default="")
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancel_reason: Mapped[str] = mapped_column(Text, default="", server_default="")
     dependency_override_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     component: Mapped[Component] = relationship(back_populates="steps")
     process: Mapped[Process] = relationship(lazy="joined")

@@ -7,6 +7,8 @@ import '../../state/app_state.dart';
 import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
 import '../settings/leaderboard_screen.dart';
+import '../team/worker_profile_screen.dart';
+import 'availability_card.dart';
 import 'task_card.dart';
 
 class _Data {
@@ -42,7 +44,15 @@ class WorkerHomeScreen extends StatelessWidget {
         return ListView(
           padding: const EdgeInsets.all(14),
           children: [
-            if (s != null) _Hero(stats: s),
+            const AvailabilityCard(),
+            if (s != null)
+              InkWell(
+                borderRadius: BorderRadius.circular(16),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => WorkerProfileScreen(userId: app.user!.id)),
+                ),
+                child: _Hero(stats: s),
+              ),
             if (s == null)
               const SectionCard(
                 child: Text('Offline - showing your last known tasks.', style: TextStyle(color: Palette.muted)),

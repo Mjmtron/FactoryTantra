@@ -30,7 +30,7 @@ def tx_out(t: InventoryTransaction) -> dict:
 
 @router.get("")
 def list_items(category_id: int | None = None, material_id: int | None = None, low_stock: bool | None = None,
-               db: Session = Depends(get_db), _=Depends(require("inventory.read"))):
+               db: Session = Depends(get_db, scope="function"), _=Depends(require("inventory.read"))):
     q = select(InventoryItem).order_by(InventoryItem.name, InventoryItem.thickness_mm)
     if category_id:
         q = q.where(InventoryItem.category_id == category_id)
@@ -43,12 +43,12 @@ def list_items(category_id: int | None = None, material_id: int | None = None, l
 
 
 @router.get("/shortages")
-def shortages(db: Session = Depends(get_db), _=Depends(require("inventory.read"))):
+def shortages(db: Session = Depends(get_db, scope="function"), _=Depends(require("inventory.read"))):
     return [i for i in (item_out(x) for x in db.scalars(select(InventoryItem)).unique()) if i["low_stock"]]
 
 
 @router.post("", status_code=201)
-def create_item(body: InventoryItemIn, db: Session = Depends(get_db), u: User = Depends(require("inventory.write"))):
+def create_item(body: InventoryItemIn, db: Session = Depends(get_db, scope="function"), u: User = Depends(require("inventory.write"))):
     cat = db.get(InventoryCategory, body.category_id)
     if not cat:
         raise HTTPException(422, "Category not found")
@@ -78,7 +78,7 @@ def create_item(body: InventoryItemIn, db: Session = Depends(get_db), u: User = 
 
 
 @router.get("/{item_id}")
-def get_item(item_id: int, db: Session = Depends(get_db), _=Depends(require("inventory.read"))):
+def get_item(item_id: int, db: Session = Depends(get_db, scope="function"), _=Depends(require("inventory.read"))):
     i = db.get(InventoryItem, item_id)
     if not i:
         raise HTTPException(404, "Inventory item not found")
@@ -86,7 +86,7 @@ def get_item(item_id: int, db: Session = Depends(get_db), _=Depends(require("inv
 
 
 @router.patch("/{item_id}")
-def patch_item(item_id: int, body: InventoryItemPatch, db: Session = Depends(get_db),
+def patch_item(item_id: int, body: InventoryItemPatch, db: Session = Depends(get_db, scope="function"),
                u: User = Depends(require("inventory.write"))):
     i = db.get(InventoryItem, item_id)
     if not i:
@@ -99,7 +99,7 @@ def patch_item(item_id: int, body: InventoryItemPatch, db: Session = Depends(get
 
 
 @router.post("/{item_id}/transactions", status_code=201)
-def post_tx(item_id: int, body: StockOpIn, db: Session = Depends(get_db), u: User = Depends(require("inventory.write"))):
+def post_tx(item_id: int, body: StockOpIn, db: Session = Depends(get_db, scope="function"), u: User = Depends(require("inventory.write"))):
     tx = inv.post_transaction(db, item_id, body.kind, body.quantity, weight=body.weight_kg, user=u,
                               note=body.note, client_op_id=body.client_op_id)
     db.refresh(tx)
@@ -107,13 +107,13 @@ def post_tx(item_id: int, body: StockOpIn, db: Session = Depends(get_db), u: Use
 
 
 @router.post("/{item_id}/transfer", status_code=201)
-def transfer(item_id: int, body: TransferIn, db: Session = Depends(get_db), u: User = Depends(require("inventory.write"))):
+def transfer(item_id: int, body: TransferIn, db: Session = Depends(get_db, scope="function"), u: User = Depends(require("inventory.write"))):
     src, dest = inv.transfer(db, item_id, body.to_location, body.quantity, u, body.note, body.client_op_id)
     return {"source": item_out(src), "destination": item_out(dest)}
 
 
 @router.get("/{item_id}/history")
-def history(item_id: int, limit: int = 200, db: Session = Depends(get_db), _=Depends(require("inventory.read"))):
+def history(item_id: int, limit: int = 200, db: Session = Depends(get_db, scope="function"), _=Depends(require("inventory.read"))):
     if not db.get(InventoryItem, item_id):
         raise HTTPException(404, "Inventory item not found")
     rows = db.scalars(select(InventoryTransaction).where(InventoryTransaction.item_id == item_id)

@@ -26,6 +26,10 @@ def _dispatch(events: list[dict]):
 
 
 def get_db():
+    """One transactional session per request. IMPORTANT: always declare it as Depends(get_db, scope="function").
+    With FastAPI's default scope the cleanup below (the COMMIT) would run AFTER the response was already sent, so a client
+    could read stale data right after a successful write, and a failed commit would still have been reported as success.
+    scope="function" runs the commit after the endpoint returns but BEFORE the response goes out."""
     db = SessionLocal()
     try:
         yield db

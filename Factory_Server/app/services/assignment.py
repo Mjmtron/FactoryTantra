@@ -1,0 +1,252 @@
+"""Task assignment: automatic (admin-run or on task creation) and self-service claiming by employees.
+
+ELIGIBILITY (who may do a process) - unchanged hard rule, never overridden by preferences:
+  1. active employees whose JOB TITLE is linked to the process, else
+  2. active employees in a DEPARTMENT linked to the process.
+Employees additionally need the production.update_own permission.
+
+AUTOMATIC ASSIGNMENT scoring (v2.1). For each unassigned task, candidates are the eligible employees who
+  * have automatic assignment switched on,
+  * are not On Leave / Unavailable,
+  * are below their personal "maximum active tasks".
+Lowest score wins (all weights are the constants below so they are easy to tune):
+  score = estimated hours of work already queued + this task's estimated hours      (WORKLOAD_WEIGHT)
+        + open task count * COUNT_WEIGHT
+        + availability penalty (Available 0, Working 0.25, On Break 1.0)
+        - preference bonus (primary 1.5, secondary 0.75, other 0.25)
+  Urgent tasks (priority 1) ignore the preference bonus: speed matters more than taste.
+  Ties are broken by lower XP, then by id (so newer/lower-XP employees still get chances).
+Estimated duration = pending pieces x the process's std_minutes_per_piece (configurable per process).
+Tasks are planned most-urgent first (priority, then due date).
+Manual reassignment always wins; a task keeps its assignee until an administrator changes it.
+"""
+from datetime import datetime, timezone
+from decimal import Decimal
+from fastapi import HTTPException
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+from app.models import (Component, ComponentProcess, DepartmentProcess, Employee, EmployeeTaskPreference, JobTitle,
+                        JobTitleProcess, Order, Suborder, User)
+from app.services.settings import auto_assign_enabled
+
+WORKLOAD_WEIGHT = 1.0
+COUNT_WEIGHT = 0.5
+AVAILABILITY_PENALTY = {"available": 0.0, "working": 0.25, "on_break": 1.0}
+PREFERENCE_BONUS = {"primary": 1.5, "secondary": 0.75, "other": 0.25}
+UNASSIGNABLE_STATES = ("on_leave", "unavailable")
+CLOSED_STATUSES = ("completed", "cancelled")
+
+
+def _perm_ok(u: User) -> bool:
+    return any(p.code == "production.update_own" for p in u.role.permissions)
+
+
+def eligible_users(db: Session, process_id: int) -> list[User]:
+    by_title = db.scalars(select(User).join(Employee, Employee.user_id == User.id)
+                          .join(JobTitle, JobTitle.id == Employee.job_title_id)
+                          .join(JobTitleProcess, JobTitleProcess.job_title_id == JobTitle.id)
+                          .where(JobTitleProcess.process_id == process_id, User.is_active.is_(True),
+                                 JobTitle.is_active.is_(True))).unique().all()
+    users = [u for u in by_title if _perm_ok(u)]
+    if users:
+        return users
+    by_dept = db.scalars(select(User).join(Employee, Employee.user_id == User.id)
+                         .join(DepartmentProcess, DepartmentProcess.department_id == Employee.department_id)
+                         .where(DepartmentProcess.process_id == process_id, User.is_active.is_(True))).unique().all()
+    return [u for u in by_dept if _perm_ok(u)]
+
+
+def step_minutes(step: ComponentProcess) -> float:
+    return float(step.pending_qty) * float(step.process.std_minutes_per_piece or 1)
+
+
+def open_tasks_query():
+    return select(ComponentProcess).where(ComponentProcess.assigned_user_id.is_not(None),
+                                          ComponentProcess.is_enabled.is_(True),
+                                          ComponentProcess.status.notin_(CLOSED_STATUSES))
+
+
+def open_task_counts(db: Session) -> dict[int, int]:
+    rows = db.execute(select(ComponentProcess.assigned_user_id, func.count())
+                      .where(ComponentProcess.assigned_user_id.is_not(None), ComponentProcess.is_enabled.is_(True),
+                             ComponentProcess.status.notin_(CLOSED_STATUSES)).group_by(ComponentProcess.assigned_user_id))
+    return {uid: n for uid, n in rows}
+
+
+def open_task_minutes(db: Session) -> dict[int, float]:
+    out: dict[int, float] = {}
+    for s in db.scalars(open_tasks_query()).unique():
+        out[s.assigned_user_id] = out.get(s.assigned_user_id, 0.0) + step_minutes(s)
+    return out
+
+
+def preference_map(db: Session) -> dict[tuple[int, int], str]:
+    return {(r.user_id, r.process_id): r.level for r in db.scalars(select(EmployeeTaskPreference))}
+
+
+def _emp(u: User) -> Employee | None:
+    return u.employee
+
+
+def workload(db: Session, process_id: int | None = None) -> list[dict]:
+    """Who could take work, how busy they are, availability and XP - shown to the admin before assigning manually."""
+    counts, mins, prefs = open_task_counts(db), open_task_minutes(db), preference_map(db)
+    if process_id:
+        users = eligible_users(db, process_id)
+    else:
+        users = [u for u in db.scalars(select(User).where(User.is_active.is_(True))).unique() if _perm_ok(u)]
+    out = []
+    for u in users:
+        e = _emp(u)
+        out.append({"user_id": u.id, "name": u.full_name,
+                    "job_title": e.job_title.name if e and e.job_title else None,
+                    "open_tasks": counts.get(u.id, 0), "xp": e.xp if e else 0, "level": e.level if e else 1,
+                    "availability": e.availability if e else "available",
+                    "max_active_tasks": e.max_active_tasks if e else 5,
+                    "auto_assign_enabled": e.auto_assign_enabled if e else True,
+                    "estimated_hours_queued": round(mins.get(u.id, 0.0) / 60, 2),
+                    "preference": prefs.get((u.id, process_id)) if process_id else None})
+    return sorted(out, key=lambda r: (r["open_tasks"], r["xp"], r["user_id"]))
+
+
+def _urgency(s: ComponentProcess):
+    c = s.component
+    due = c.delivery_date or c.suborder.delivery_date or c.suborder.order.expected_delivery
+    return (min(c.priority, c.suborder.priority, c.suborder.order.priority), due is None, due, s.id)
+
+
+def task_priority(s: ComponentProcess) -> int:
+    c = s.component
+    return min(c.priority, c.suborder.priority, c.suborder.order.priority)
+
+
+def plan_assignments(db: Session, steps: list[ComponentProcess]) -> tuple[list[dict], list[dict]]:
+    """Pure planning: returns (assignments, unassignable) without changing anything."""
+    counts, mins, prefs = open_task_counts(db), open_task_minutes(db), preference_map(db)
+    cache: dict[int, list[User]] = {}
+    plan, skipped = [], []
+    for s in sorted(steps, key=_urgency):
+        if s.assigned_user_id is not None or not s.is_enabled or s.status in CLOSED_STATUSES:
+            continue
+        everyone = cache.setdefault(s.process_id, eligible_users(db, s.process_id))
+        if not everyone:
+            skipped.append({"task_id": s.id, "stage": s.process.name, "component": s.component.name,
+                            "reason": f"No active employee is linked to '{s.process.name}' (link a job title or department)"})
+            continue
+        why: list[str] = []
+        cands = []
+        for u in everyone:
+            e = _emp(u)
+            if e and not e.auto_assign_enabled:
+                why.append(f"{u.full_name}: automatic assignment is off")
+            elif e and e.availability in UNASSIGNABLE_STATES:
+                why.append(f"{u.full_name}: {e.availability.replace('_', ' ')}")
+            elif e and counts.get(u.id, 0) >= e.max_active_tasks:
+                why.append(f"{u.full_name}: at maximum active tasks ({e.max_active_tasks})")
+            else:
+                cands.append(u)
+        if not cands:
+            skipped.append({"task_id": s.id, "stage": s.process.name, "component": s.component.name,
+                            "reason": "No eligible employee can take it now - " + "; ".join(why)})
+            continue
+        tmin = step_minutes(s)
+        urgent = task_priority(s) <= 1
+
+        def score(u: User) -> tuple:
+            e = _emp(u)
+            sc = WORKLOAD_WEIGHT * (mins.get(u.id, 0.0) + tmin) / 60 + COUNT_WEIGHT * counts.get(u.id, 0)
+            sc += AVAILABILITY_PENALTY.get(e.availability if e else "available", 0.0)
+            if not urgent:
+                sc -= PREFERENCE_BONUS.get(prefs.get((u.id, s.process_id)), 0.0)
+            return (round(sc, 6), e.xp if e else 0, u.id)
+
+        best = min(cands, key=score)
+        plan.append({"task_id": s.id, "stage": s.process.name, "component": s.component.name,
+                     "assignee_id": best.id, "assignee": best.full_name,
+                     "open_tasks_before": counts.get(best.id, 0), "xp": best.employee.xp if best.employee else 0,
+                     "score": score(best)[0], "preference": prefs.get((best.id, s.process_id)),
+                     "estimated_minutes": round(tmin, 1)})
+        counts[best.id] = counts.get(best.id, 0) + 1
+        mins[best.id] = mins.get(best.id, 0.0) + tmin
+    return plan, skipped
+
+
+def auto_assign(db: Session, actor: User, steps: list[ComponentProcess], dry_run: bool = False) -> dict:
+    from app.services import production as prod  # local import: production imports workflow, which calls us
+    plan, skipped = plan_assignments(db, steps)
+    if not dry_run:
+        for p in plan:
+            prod.assign_unchecked(db, db.get(ComponentProcess, p["task_id"]), p["assignee_id"], None, actor, auto=True)
+    return {"dry_run": dry_run, "assigned": plan, "unassignable": skipped}
+
+
+def auto_assign_new_steps(db: Session, comp: Component, actor: User | None) -> None:
+    """Called when steps are created: if the owner switched automatic assignment on, assign them right away."""
+    if actor is None or not auto_assign_enabled(db):
+        return
+    auto_assign(db, actor, list(comp.steps))
+
+
+# ------------------------------------------------------------------------------------------ self-service claiming
+def can_user_work(db: Session, user: User, process_id: int) -> bool:
+    return any(u.id == user.id for u in eligible_users(db, process_id))
+
+
+def available_tasks(db: Session, user: User) -> list[tuple[ComponentProcess, dict]]:
+    """Unassigned, claimable-looking tasks this employee is eligible for, most urgent first.
+    `ready` says whether upstream steps allow work to start now (only ready tasks can be claimed)."""
+    from app.services.workflow import dependency_state
+    q = (select(ComponentProcess).join(Component).join(Suborder).join(Order)
+         .where(ComponentProcess.assigned_user_id.is_(None), ComponentProcess.is_enabled.is_(True),
+                ComponentProcess.status.notin_(CLOSED_STATUSES), Order.status.in_(["open", "in_progress"])))
+    out = []
+    elig: dict[int, bool] = {}
+    for s in db.scalars(q).unique():
+        if s.process_id not in elig:
+            elig[s.process_id] = can_user_work(db, user, s.process_id)
+        if not elig[s.process_id] or s.pending_qty <= 0:
+            continue
+        dep = dependency_state(s)
+        out.append((s, {"ready": dep["ok"], "waiting_for": dep["reason"], "estimated_minutes": round(step_minutes(s), 1)}))
+    out.sort(key=lambda t: _urgency(t[0]))
+    return out
+
+
+def claim_task(db: Session, user: User, task_id: int) -> ComponentProcess:
+    """Atomic self-assignment. The user row is locked first (so two simultaneous claims by the same person cannot both
+    pass the maximum-active check), then the task row is locked; whoever gets the lock second sees it already taken."""
+    from app.services import production as prod
+    from app.services.audit import audit
+    from app.services.events import emit
+    from app.services.workflow import dependency_state
+    db.scalar(select(User.id).where(User.id == user.id).with_for_update(of=User))
+    step = prod.get_step_locked(db, task_id)
+    if step.assigned_user_id is not None:
+        if step.assigned_user_id == user.id:
+            raise HTTPException(409, "This task is already assigned to you")
+        raise HTTPException(409, "This task was just taken by another employee")
+    if not step.is_enabled or step.status in CLOSED_STATUSES:
+        raise HTTPException(409, "This task is no longer available")
+    if step.component.suborder.order.status not in ("open", "in_progress"):
+        raise HTTPException(409, "The order of this task is not active")
+    e = user.employee
+    if e is None or e.availability in UNASSIGNABLE_STATES:
+        raise HTTPException(409, "Your availability is set to " +
+                            (e.availability.replace("_", " ") if e else "unavailable") + " - change it before claiming tasks")
+    if not can_user_work(db, user, step.process_id):
+        raise HTTPException(403, f"You are not eligible for '{step.process.name}' (ask an administrator to link your job title or department)")
+    active = open_task_counts(db).get(user.id, 0)
+    if active >= e.max_active_tasks:
+        raise HTTPException(409, f"You already have {active} active tasks (your maximum is {e.max_active_tasks})")
+    dep = dependency_state(step)
+    if not dep["ok"]:
+        raise HTTPException(409, f"This task cannot start yet: {dep['reason']}")
+    step.assigned_user_id = user.id
+    step.claimed_at = datetime.now(timezone.utc)
+    if step.status == "not_started":
+        step.status = "assigned"
+    audit(db, user, "task.claim", "component_process", step.id,
+          {"assignee": user.id, "process": step.process.name, "component_id": step.component_id})
+    emit(db, "task.changed", {"step_id": step.id, "status": step.status}, permission="orders.read")
+    db.flush()
+    return step

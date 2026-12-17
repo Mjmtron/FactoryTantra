@@ -1,11 +1,13 @@
 """Configuration data the owner/admin can edit at runtime: materials, inventory categories, processes, machines."""
+from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from app.api.deps import current_user, require
 from app.core.db import get_db
 from app.models import (ComponentProcess, Department, DepartmentProcess, InventoryCategory, Machine, MachineDowntime,
-                        MachineMaintenance, Material, Process, User)
+                        MachineMaintenance, Material, MaterialThickness, Process, User)
 from app.schemas.core import (CategoryIn, FaultReportIn, MachineIn, MachineStatusIn, MaintenanceIn, MaterialIn,
                               MaterialPatch, ProcessIn, ProcessPatch)
 from app.services.audit import audit
@@ -15,8 +17,18 @@ from app.services.notify import notify_permission
 router = APIRouter(tags=["catalog"])
 
 
-def _mat(m: Material):
-    return {"id": m.id, "name": m.name, "grade": m.grade, "density_g_cm3": m.density_g_cm3, "is_active": m.is_active}
+def _mat(m: Material, db: Session | None = None):
+    out = {"id": m.id, "name": m.name, "grade": m.grade, "family": m.family or m.name, "density_g_cm3": m.density_g_cm3,
+           "min_thickness_mm": m.min_thickness_mm, "max_thickness_mm": m.max_thickness_mm, "is_active": m.is_active}
+    if db is not None:
+        out["thicknesses_mm"] = [t for t in db.scalars(select(MaterialThickness.thickness_mm)
+                                                       .where(MaterialThickness.material_id == m.id).order_by(MaterialThickness.thickness_mm))]
+    return out
+
+
+def _check_range(lo, hi):
+    if lo is not None and hi is not None and lo > hi:
+        raise HTTPException(422, "Minimum thickness cannot exceed maximum thickness")
 
 
 def _proc(db: Session, p: Process):
@@ -24,47 +36,78 @@ def _proc(db: Session, p: Process):
     return {"id": p.id, "name": p.name, "default_sequence": p.default_sequence, "is_enabled": p.is_enabled,
             "is_optional": p.is_optional, "is_default": p.is_default, "requires_machine": p.requires_machine,
             "consumes_material": p.consumes_material, "is_final": p.is_final, "complexity": p.complexity,
-            "config": p.config, "department_ids": depts}
+            "std_minutes_per_piece": float(p.std_minutes_per_piece), "config": p.config, "department_ids": depts}
 
 
 # ---- materials ----------------------------------------------------------------------------------
 @router.get("/materials")
-def list_materials(db: Session = Depends(get_db), _=Depends(current_user)):
-    return [_mat(m) for m in db.scalars(select(Material).order_by(Material.name))]
+def list_materials(db: Session = Depends(get_db, scope="function"), _=Depends(current_user)):
+    return [_mat(m, db) for m in db.scalars(select(Material).order_by(Material.name))]
 
 
 @router.post("/materials", status_code=201)
-def create_material(body: MaterialIn, db: Session = Depends(get_db), u: User = Depends(require("system.configure"))):
+def create_material(body: MaterialIn, db: Session = Depends(get_db, scope="function"), u: User = Depends(require("materials.configure"))):
     if db.scalar(select(Material).where(func.lower(Material.name) == body.name.lower())):
         raise HTTPException(409, "Material already exists")
+    _check_range(body.min_thickness_mm, body.max_thickness_mm)
+    if body.family and db.scalar(select(Material).where(func.lower(Material.family) == body.family.lower(),
+                                                        func.lower(Material.grade) == body.grade.lower())):
+        raise HTTPException(409, f"{body.family} grade '{body.grade}' already exists")
     m = Material(**body.model_dump())
     db.add(m)
     db.flush()
-    audit(db, u, "material.create", "material", m.id)
-    return _mat(m)
+    audit(db, u, "material.create", "material", m.id, body.model_dump(mode="json"))
+    return _mat(m, db)
 
 
 @router.patch("/materials/{mid}")
-def patch_material(mid: int, body: MaterialPatch, db: Session = Depends(get_db),
-                   u: User = Depends(require("system.configure"))):
+def patch_material(mid: int, body: MaterialPatch, db: Session = Depends(get_db, scope="function"),
+                   u: User = Depends(require("materials.configure"))):
     m = db.get(Material, mid)
     if not m:
         raise HTTPException(404, "Material not found")
-    for k, v in body.model_dump(exclude_unset=True).items():
+    d = body.model_dump(exclude_unset=True)
+    _check_range(d.get("min_thickness_mm", m.min_thickness_mm), d.get("max_thickness_mm", m.max_thickness_mm))
+    for k, v in d.items():
         setattr(m, k, v)
     audit(db, u, "material.update", "material", m.id, body.model_dump(exclude_unset=True, mode="json"))
-    return _mat(m)
+    return _mat(m, db)
+
+
+class ThicknessesIn(BaseModel):
+    thicknesses_mm: list[Decimal] = Field(max_length=200)
+
+
+@router.put("/materials/{mid}/thicknesses")
+def set_thicknesses(mid: int, body: ThicknessesIn, db: Session = Depends(get_db, scope="function"),
+                    u: User = Depends(require("materials.configure"))):
+    """Replace the configured thickness list of a material+grade. Values must lie inside its specification range."""
+    m = db.get(Material, mid)
+    if not m:
+        raise HTTPException(404, "Material not found")
+    vals = sorted({Decimal(str(t)).quantize(Decimal("0.01")) for t in body.thicknesses_mm})
+    for t in vals:
+        if t <= 0 or (m.min_thickness_mm is not None and t < m.min_thickness_mm) or (m.max_thickness_mm is not None and t > m.max_thickness_mm):
+            raise HTTPException(422, f"{t} mm is outside the range {m.min_thickness_mm}-{m.max_thickness_mm} mm for {m.name}")
+    for row in db.scalars(select(MaterialThickness).where(MaterialThickness.material_id == mid)):
+        db.delete(row)
+    db.flush()
+    for t in vals:
+        db.add(MaterialThickness(material_id=mid, thickness_mm=t))
+    audit(db, u, "material.thicknesses", "material", mid, {"thicknesses_mm": [str(t) for t in vals]})
+    db.flush()
+    return _mat(m, db)
 
 
 # ---- inventory categories -------------------------------------------------------------------------
 @router.get("/inventory-categories")
-def list_categories(db: Session = Depends(get_db), _=Depends(current_user)):
+def list_categories(db: Session = Depends(get_db, scope="function"), _=Depends(current_user)):
     return [{"id": c.id, "name": c.name, "tracks_sheets": c.tracks_sheets}
             for c in db.scalars(select(InventoryCategory).order_by(InventoryCategory.name))]
 
 
 @router.post("/inventory-categories", status_code=201)
-def create_category(body: CategoryIn, db: Session = Depends(get_db), u: User = Depends(require("system.configure"))):
+def create_category(body: CategoryIn, db: Session = Depends(get_db, scope="function"), u: User = Depends(require("system.configure"))):
     if db.scalar(select(InventoryCategory).where(func.lower(InventoryCategory.name) == body.name.lower())):
         raise HTTPException(409, "Category already exists")
     c = InventoryCategory(**body.model_dump())
@@ -76,12 +119,12 @@ def create_category(body: CategoryIn, db: Session = Depends(get_db), u: User = D
 
 # ---- processes (manufacturing stages) ----------------------------------------------------------
 @router.get("/processes")
-def list_processes(db: Session = Depends(get_db), _=Depends(current_user)):
+def list_processes(db: Session = Depends(get_db, scope="function"), _=Depends(current_user)):
     return [_proc(db, p) for p in db.scalars(select(Process).order_by(Process.default_sequence, Process.id))]
 
 
 @router.post("/processes", status_code=201)
-def create_process(body: ProcessIn, db: Session = Depends(get_db), u: User = Depends(require("workflow.configure"))):
+def create_process(body: ProcessIn, db: Session = Depends(get_db, scope="function"), u: User = Depends(require("workflow.configure"))):
     if db.scalar(select(Process).where(func.lower(Process.name) == body.name.lower())):
         raise HTTPException(409, "Process already exists")
     data = body.model_dump(exclude={"department_ids"})
@@ -106,7 +149,7 @@ def _set_depts(db: Session, p: Process, ids: list[int]):
 
 
 @router.patch("/processes/{pid}")
-def patch_process(pid: int, body: ProcessPatch, db: Session = Depends(get_db),
+def patch_process(pid: int, body: ProcessPatch, db: Session = Depends(get_db, scope="function"),
                   u: User = Depends(require("workflow.configure"))):
     p = db.get(Process, pid)
     if not p:
@@ -123,7 +166,7 @@ def patch_process(pid: int, body: ProcessPatch, db: Session = Depends(get_db),
 
 
 @router.delete("/processes/{pid}", status_code=204)
-def delete_process(pid: int, db: Session = Depends(get_db), u: User = Depends(require("workflow.configure"))):
+def delete_process(pid: int, db: Session = Depends(get_db, scope="function"), u: User = Depends(require("workflow.configure"))):
     p = db.get(Process, pid)
     if not p:
         raise HTTPException(404, "Process not found")
@@ -136,7 +179,7 @@ def delete_process(pid: int, db: Session = Depends(get_db), u: User = Depends(re
 
 
 @router.put("/processes/order")
-def reorder_processes(body: dict, db: Session = Depends(get_db), u: User = Depends(require("workflow.configure"))):
+def reorder_processes(body: dict, db: Session = Depends(get_db, scope="function"), u: User = Depends(require("workflow.configure"))):
     ids = body.get("process_ids") or []
     procs = {p.id: p for p in db.scalars(select(Process))}
     if sorted(ids) != sorted(procs):
@@ -153,12 +196,12 @@ def _mach(m: Machine):
 
 
 @router.get("/machines")
-def list_machines(db: Session = Depends(get_db), _=Depends(require("machines.read"))):
+def list_machines(db: Session = Depends(get_db, scope="function"), _=Depends(require("machines.read"))):
     return [_mach(m) for m in db.scalars(select(Machine).order_by(Machine.name))]
 
 
 @router.post("/machines", status_code=201)
-def create_machine(body: MachineIn, db: Session = Depends(get_db), u: User = Depends(require("machines.write"))):
+def create_machine(body: MachineIn, db: Session = Depends(get_db, scope="function"), u: User = Depends(require("machines.write"))):
     if db.scalar(select(Machine).where(func.lower(Machine.name) == body.name.lower())):
         raise HTTPException(409, "Machine already exists")
     m = Machine(**body.model_dump())
@@ -169,7 +212,7 @@ def create_machine(body: MachineIn, db: Session = Depends(get_db), u: User = Dep
 
 
 @router.post("/machines/{mid}/report-fault")
-def report_fault(mid: int, body: FaultReportIn, db: Session = Depends(get_db),
+def report_fault(mid: int, body: FaultReportIn, db: Session = Depends(get_db, scope="function"),
                  u: User = Depends(require("machines.report"))):
     m = db.get(Machine, mid)
     if not m:
@@ -185,7 +228,7 @@ def report_fault(mid: int, body: FaultReportIn, db: Session = Depends(get_db),
 
 
 @router.post("/machines/{mid}/status")
-def set_machine_status(mid: int, body: MachineStatusIn, db: Session = Depends(get_db),
+def set_machine_status(mid: int, body: MachineStatusIn, db: Session = Depends(get_db, scope="function"),
                        u: User = Depends(require("machines.write"))):
     from datetime import datetime, timezone
     m = db.get(Machine, mid)
@@ -206,7 +249,7 @@ def set_machine_status(mid: int, body: MachineStatusIn, db: Session = Depends(ge
 
 
 @router.post("/machines/{mid}/maintenance", status_code=201)
-def add_maintenance(mid: int, body: MaintenanceIn, db: Session = Depends(get_db),
+def add_maintenance(mid: int, body: MaintenanceIn, db: Session = Depends(get_db, scope="function"),
                     u: User = Depends(require("machines.write"))):
     if not db.get(Machine, mid):
         raise HTTPException(404, "Machine not found")
@@ -217,7 +260,7 @@ def add_maintenance(mid: int, body: MaintenanceIn, db: Session = Depends(get_db)
 
 
 @router.get("/machines/{mid}/history")
-def machine_history(mid: int, db: Session = Depends(get_db), _=Depends(require("machines.read"))):
+def machine_history(mid: int, db: Session = Depends(get_db, scope="function"), _=Depends(require("machines.read"))):
     if not db.get(Machine, mid):
         raise HTTPException(404, "Machine not found")
     return {

@@ -49,8 +49,8 @@ def test_overproduction_blocked_unless_authorised(client, H, F, W):
     assert prog(client, ah, sid, completed=11, override_overproduction=True).status_code == 409  # worker lacks permission
     # give the worker the permission via the owner-editable role grants
     roles = {r["name"]: r for r in client.get("/roles", headers=H["owner"]).json()}
-    perms = roles["worker"]["permissions"] + ["production.overproduce"]
-    client.put(f"/roles/{roles['worker']['id']}/permissions", headers=H["owner"], json={"permissions": perms})
+    perms = roles["employee"]["permissions"] + ["production.overproduce"]
+    client.put(f"/roles/{roles['employee']['id']}/permissions", headers=H["owner"], json={"permissions": perms})
     r = prog(client, ah, sid, completed=11, override_overproduction=True)
     assert r.status_code == 200 and r.json()["task"]["completed_qty"] == 11
 
@@ -76,7 +76,7 @@ def test_worker_cannot_touch_unassigned_task(client, H, F, W):
     assert prog(client, W["bob"][1], sid, completed=1).status_code == 403
     assert client.post(f"/tasks/{sid}/start", headers=W["bob"][1]).status_code == 403
     assert client.post(f"/tasks/{sid}/assign", headers=W["alice"][1], json={"assignee_id": W["bob"][0]}).status_code == 403
-    assert prog(client, H["supervisor"], sid, completed=1).status_code == 200  # supervisor (update_any) may
+    assert prog(client, H["admin"], sid, completed=1).status_code == 200  # admin (update_any) may
 
 
 def test_dependency_blocks_then_admin_override_allows(client, H, F, W):
@@ -93,7 +93,7 @@ def test_dependency_blocks_then_admin_override_allows(client, H, F, W):
 
 def test_override_needs_permission(client, H, F, W):
     nest = step(client, H, F, 0, "Nesting")
-    r = client.post(f"/components/{F['comps'][0]['id']}/workflow/steps/{nest['id']}/override", headers=H["supervisor"],
+    r = client.post(f"/components/{F['comps'][0]['id']}/workflow/steps/{nest['id']}/override", headers=H["employee"],
                     json={"reason": "please"})
     assert r.status_code == 403
 
@@ -177,12 +177,12 @@ def test_offline_sync_replay_is_idempotent_and_reports_conflicts(client, H, F, W
     assert step(client, H, F, 0, "Designing")["completed_qty"] == 4
 
 
-def test_negative_correction_needs_supervisor_and_note(client, H, F, W):
+def test_negative_correction_needs_admin_and_note(client, H, F, W):
     sid, ah = ready_designing(client, H, F, W)
     prog(client, ah, sid, completed=5)
     assert prog(client, ah, sid, completed=-2, note="typo").status_code == 422          # worker may not
-    assert prog(client, H["supervisor"], sid, completed=-2).status_code == 422           # note required
-    r = prog(client, H["supervisor"], sid, completed=-2, note="entered 5, was 3")
+    assert prog(client, H["admin"], sid, completed=-2).status_code == 422           # note required
+    r = prog(client, H["admin"], sid, completed=-2, note="entered 5, was 3")
     assert r.status_code == 200 and r.json()["task"]["completed_qty"] == 3
 
 
@@ -217,13 +217,13 @@ def test_removing_a_step_with_progress_is_refused_but_unstarted_is_fine(client, 
 
 
 def test_adding_a_brand_new_process_needs_no_code_change(client, H, F, W):
-    r = client.post("/processes", headers=H["owner"], json={"name": "Welding", "is_optional": True, "is_default": False,
+    r = client.post("/processes", headers=H["owner"], json={"name": "Powder Coating", "is_optional": True, "is_default": False,
                                                             "complexity": 4})
     assert r.status_code == 201
     cid = F["comps"][0]["id"]
     assert client.post(f"/components/{cid}/workflow/steps", headers=H["admin"], json={"process_id": r.json()["id"]}).status_code == 201
-    assert "Welding" in steps_of(client, H, cid)
-    assert client.post("/processes", headers=H["admin"], json={"name": "Painting"}).status_code == 201  # admin has workflow.configure
+    assert "Powder Coating" in steps_of(client, H, cid)
+    assert client.post("/processes", headers=H["admin"], json={"name": "Deburring"}).status_code == 201  # admin has workflow.configure
 
 
 def test_duplicate_order_new_ids_adjusted_quantities_and_shifted_dates(client, H, F, W):
@@ -246,4 +246,4 @@ def test_duplicate_order_new_ids_adjusted_quantities_and_shifted_dates(client, H
     assert all(s["required_qty"] == 7 for s in steps)
     assert str(comps[0]["delivery_date"]) > str(date.today() + timedelta(days=25))  # dates moved with the order
     assert client.post(f"/orders/{F['order']['id']}/duplicate", headers=H["admin"], json={"new_order_number": "1002"}).status_code == 409
-    assert client.post(f"/orders/{F['order']['id']}/duplicate", headers=H["worker"], json={"new_order_number": "9"}).status_code == 403
+    assert client.post(f"/orders/{F['order']['id']}/duplicate", headers=H["employee"], json={"new_order_number": "9"}).status_code == 403

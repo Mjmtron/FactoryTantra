@@ -27,7 +27,7 @@ def n_out(n: Notification) -> dict:
 
 
 @router.get("/notifications")
-def list_notifications(unread_only: bool = False, limit: int = 100, db: Session = Depends(get_db),
+def list_notifications(unread_only: bool = False, limit: int = 100, db: Session = Depends(get_db, scope="function"),
                        user: User = Depends(current_user)):
     q = select(Notification).where(Notification.user_id == user.id).order_by(Notification.id.desc()).limit(min(limit, 500))
     if unread_only:
@@ -36,7 +36,7 @@ def list_notifications(unread_only: bool = False, limit: int = 100, db: Session 
 
 
 @router.post("/notifications/{nid}/read", status_code=204)
-def mark_read(nid: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def mark_read(nid: int, db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)):
     n = db.get(Notification, nid)
     if not n or n.user_id != user.id:
         raise HTTPException(404, "Notification not found")
@@ -44,13 +44,13 @@ def mark_read(nid: int, db: Session = Depends(get_db), user: User = Depends(curr
 
 
 @router.post("/notifications/read-all", status_code=204)
-def read_all(db: Session = Depends(get_db), user: User = Depends(current_user)):
+def read_all(db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)):
     db.execute(update(Notification).where(Notification.user_id == user.id, Notification.is_read.is_(False))
                .values(is_read=True))
 
 
 @router.post("/notifications/send")
-def send_message(body: MessageIn, db: Session = Depends(get_db), actor: User = Depends(require("notifications.send"))):
+def send_message(body: MessageIn, db: Session = Depends(get_db, scope="function"), actor: User = Depends(require("notifications.send"))):
     ids = set(body.user_ids)
     if body.role:
         role = db.scalar(select(Role).where(Role.name == body.role))

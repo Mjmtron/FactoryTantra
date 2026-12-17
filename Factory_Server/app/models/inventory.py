@@ -16,6 +16,32 @@ class Material(Base, TimestampMixin):
     grade: Mapped[str] = mapped_column(String(50), default="")
     density_g_cm3: Mapped[Decimal] = mapped_column(Numeric(6, 3), default=Decimal("7.850"))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # v2.1: a Material row is one MATERIAL + GRADE specification (e.g. family "SS", grade "304").
+    family: Mapped[str] = mapped_column(String(50), default="", server_default="")  # SS / MS / Aluminium ... ("" = use name)
+    min_thickness_mm: Mapped[Decimal | None] = mapped_column(Numeric(6, 2))  # specification range, NOT stock availability
+    max_thickness_mm: Mapped[Decimal | None] = mapped_column(Numeric(6, 2))
+
+
+class MaterialThickness(Base):
+    """Thicknesses actually used/stocked for a material+grade (configurable by owner/admin; must lie in its range)."""
+    __tablename__ = "material_thicknesses"
+    __table_args__ = (UniqueConstraint("material_id", "thickness_mm", name="uq_material_thickness"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    material_id: Mapped[int] = mapped_column(ForeignKey("materials.id", ondelete="CASCADE"), index=True)
+    thickness_mm: Mapped[Decimal] = mapped_column(Numeric(6, 2))
+
+
+class SheetSize(Base):
+    """Named sheet sizes. Dimensions are always stored in millimetres (4x8 ft = 1219.2 x 2438.4 mm)."""
+    __tablename__ = "sheet_sizes"
+    __table_args__ = (UniqueConstraint("length_mm", "width_mm", name="uq_sheet_size_dims"),
+                      CheckConstraint("length_mm > 0 and width_mm > 0", name="ck_sheet_size_pos"))
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(60), unique=True)
+    length_mm: Mapped[Decimal] = mapped_column(Numeric(10, 2))  # long side
+    width_mm: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    is_standard: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
 class InventoryCategory(Base):
@@ -76,6 +102,14 @@ class InventoryTransaction(Base):
     reference_id: Mapped[int | None] = mapped_column(Integer)
     note: Mapped[str] = mapped_column(Text, default="")
     client_op_id: Mapped[str | None] = mapped_column(String(64), unique=True)  # offline-queue idempotency key
+    # v2.1 traceability (all optional): who/where/why the material moved
+    department_id: Mapped[int | None] = mapped_column(ForeignKey("departments.id"), index=True)
+    employee_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)  # who received/used the material
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("orders.id"), index=True)
+    component_id: Mapped[int | None] = mapped_column(ForeignKey("components.id"), index=True)
+    purpose: Mapped[str] = mapped_column(Text, default="", server_default="")
+    supplier: Mapped[str] = mapped_column(String(150), default="", server_default="")
+    purchase_reference: Mapped[str] = mapped_column(String(100), default="", server_default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

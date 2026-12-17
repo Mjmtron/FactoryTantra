@@ -13,7 +13,7 @@ STAGE_WORKERS = {"Designing": "designer", "Nesting": "nester", "Programming": "p
 
 def mk_worker(client, H, name):
     r = client.post("/users", headers=H["admin"], json={"username": name, "password": "Passw0rd!x",
-                                                        "full_name": name.title(), "role": "worker"})
+                                                        "full_name": name.title(), "role": "employee"})
     assert r.status_code == 201, r.text
     return r.json()["id"], login(client, name)
 

@@ -169,3 +169,225 @@ def run_import(db: Session, user: User, filename: str, data: bytes, dry_run: boo
         db.flush()
         wf.build_default_workflow(db, c, user)
     return {"ok": True, "dry_run": False, "errors": [], "imported": summary}
+
+
+# =====================================================================================================
+# BULK UPDATE of existing orders from Excel/CSV, and export of current orders for editing
+# =====================================================================================================
+UPDATE_COLUMNS = ["component_id"] + COLUMNS
+
+
+def export_orders_xlsx(db: Session, order_id: int | None = None) -> bytes:
+    """One row per component. Edit the sheet and upload it to 'bulk update'; component_id identifies each row.
+    Blank cells on upload mean 'leave unchanged'."""
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Orders"
+    ws.append(UPDATE_COLUMNS)
+    q = select(Component).join(Suborder).join(Order).order_by(Order.order_number, Suborder.suborder_number, Component.id)
+    if order_id:
+        q = q.where(Order.id == order_id)
+    for c in db.scalars(q).unique():
+        o = c.suborder.order
+        ws.append([c.id, o.order_number, o.company.name, c.suborder.suborder_number, c.name, c.required_qty, c.drawing_number,
+                   c.material.name if c.material else None, float(c.thickness_mm) if c.thickness_mm is not None else None,
+                   float(c.length_mm) if c.length_mm is not None else None, float(c.width_mm) if c.width_mm is not None else None,
+                   str(c.delivery_date) if c.delivery_date else None, c.priority,
+                   str(o.expected_delivery) if o.expected_delivery else None, o.priority])
+    for col in ws.columns:
+        ws.column_dimensions[col[0].column_letter].width = min(max(len(str(x.value or "")) for x in col) + 2, 40)
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def _blank(v) -> bool:
+    return v is None or (isinstance(v, str) and v.strip() == "")
+
+
+def run_update(db: Session, user: User, filename: str, data: bytes, dry_run: bool = False) -> dict:
+    """Validate EVERYTHING first (all-or-nothing), then apply. Matching rules per row:
+      1. component_id (if present) must exist and belong to the order; else
+      2. (suborder_number + drawing_number) else (suborder_number + component_name);
+      no match -> a NEW component is created (needs component_name and quantity).
+    Blank cells never overwrite existing values."""
+    from app.services.components import apply_component_changes, min_allowed_qty, notify_delivery_changed
+    try:
+        rows = _rows(filename, data)
+    except Exception as e:
+        return {"ok": False, "errors": [{"row": 0, "error": f"Cannot read file: {e}"}], "summary": {}}
+    if not rows:
+        return {"ok": False, "errors": [{"row": 0, "error": "File has no data rows"}], "summary": {}}
+    missing = [c for c in ("order_number",) if c not in rows[0]]
+    if missing:
+        return {"ok": False, "errors": [{"row": 1, "error": f"Missing required column(s): {', '.join(missing)}"}], "summary": {}}
+
+    materials = {m.name.lower(): m for m in db.scalars(select(Material))}
+    errors: list[dict] = []
+    ops: list[dict] = []
+    order_changes: dict[int, dict] = {}
+    seen_components: set[int] = set()
+    seen_new: set[tuple] = set()
+    for n, r in enumerate(rows, start=2):
+        errs: list[str] = []
+        on = str(r.get("order_number") or "").strip()
+        order = db.scalar(select(Order).where(Order.order_number == on)) if on else None
+        if not on:
+            errs.append("order_number is required")
+        elif not order:
+            errs.append(f"order {on} does not exist (use 'import new orders' to create it)")
+        if order and not _blank(r.get("company")) and str(r["company"]).strip().lower() != order.company.name.lower():
+            errs.append(f"order {on} belongs to company '{order.company.name}', not '{r['company']}'")
+        comp = None
+        sub_no = "" if _blank(r.get("suborder_number")) else str(r["suborder_number"]).strip()
+        cid = None
+        if not _blank(r.get("component_id")):
+            try:
+                cid = int(float(r["component_id"]))
+            except (TypeError, ValueError):
+                errs.append("component_id must be a number")
+        sub = None
+        if order and sub_no:
+            sub = db.scalar(select(Suborder).where(Suborder.suborder_number == sub_no))
+            if sub and sub.order_id != order.id:
+                errs.append(f"suborder {sub_no} belongs to a different order")
+                sub = None
+        if order and cid is not None:
+            comp = db.get(Component, cid)
+            if not comp or comp.suborder.order_id != order.id:
+                errs.append(f"component_id {cid} does not belong to order {on}")
+                comp = None
+        elif order and sub is not None and not errs:
+            drawing, cname = str(r.get("drawing_number") or "").strip(), str(r.get("component_name") or "").strip()
+            q = select(Component).where(Component.suborder_id == sub.id)
+            if drawing:
+                q = q.where(Component.drawing_number == drawing)
+            elif cname:
+                q = q.where(Component.name == cname)
+            else:
+                errs.append("give component_id, drawing_number or component_name to identify the component")
+                q = None
+            if q is not None:
+                found = db.scalars(q).unique().all()
+                if len(found) > 1:
+                    errs.append("more than one component matches; use component_id")
+                elif found:
+                    comp = found[0]
+        elif order and sub is None and cid is None and not sub_no:
+            errs.append("suborder_number is required (or give component_id)")
+
+        # fields
+        ch: dict = {}
+        qty = None
+        if not _blank(r.get("quantity")):
+            try:
+                qty = int(float(r["quantity"]))
+                if qty <= 0 or qty != float(r["quantity"]):
+                    raise ValueError
+                ch["required_qty"] = qty
+            except (TypeError, ValueError):
+                errs.append("quantity must be a positive whole number")
+        if not _blank(r.get("component_name")):
+            ch["name"] = str(r["component_name"]).strip()
+        if not _blank(r.get("drawing_number")):
+            ch["drawing_number"] = str(r["drawing_number"]).strip()
+        if not _blank(r.get("material")):
+            m = materials.get(str(r["material"]).strip().lower())
+            if m:
+                ch["material_id"] = m.id
+            else:
+                errs.append(f"unknown material '{r['material']}'")
+        for col, key in (("thickness_mm", "thickness_mm"), ("length_mm", "length_mm"), ("width_mm", "width_mm")):
+            if not _blank(r.get(col)):
+                v = _dec(r.get(col), col, errs)
+                if v is not None:
+                    ch[key] = v
+        try:
+            if not _blank(r.get("delivery_date")):
+                ch["delivery_date"] = _date(r["delivery_date"])
+            odate = _date(r.get("order_expected_delivery")) if not _blank(r.get("order_expected_delivery")) else None
+        except ValueError:
+            errs.append("dates must be YYYY-MM-DD")
+            odate = None
+        for col, key, target in (("priority", "priority", ch), ("order_priority", "priority", None)):
+            if not _blank(r.get(col)):
+                try:
+                    v = int(float(r[col]))
+                    if not 1 <= v <= 4:
+                        raise ValueError
+                    if target is not None:
+                        target[key] = v
+                    elif order and v != order.priority:      # unchanged cells (e.g. repeated on every row of an export) are ignored
+                        oc = order_changes.setdefault(order.id, {})
+                        if oc.get("priority", v) != v:
+                            errs.append(f"order {on} has conflicting order_priority values in the file")
+                        oc["priority"] = v
+                except ValueError:
+                    errs.append(f"{col} must be 1-4")
+        if order and odate is not None and odate != order.expected_delivery:
+            oc = order_changes.setdefault(order.id, {})
+            if oc.get("expected_delivery", odate) != odate:
+                errs.append(f"order {on} has conflicting order_expected_delivery values in the file")
+            oc["expected_delivery"] = odate
+
+        if not errs and order:
+            if comp is not None:
+                if comp.id in seen_components:
+                    errs.append("this component appears twice in the file")
+                seen_components.add(comp.id)
+                if "required_qty" in ch and ch["required_qty"] < min_allowed_qty(comp):
+                    errs.append(f"quantity cannot be below {min_allowed_qty(comp)} (production already recorded)")
+                ch = {k: v for k, v in ch.items() if getattr(comp, k) != v}
+                ops.append({"row": n, "action": "update", "comp": comp, "changes": ch})
+            else:
+                if not sub_no:
+                    errs.append("suborder_number is required to add a component")
+                elif "name" not in ch or "required_qty" not in ch:
+                    errs.append("a new component needs component_name and quantity")
+                else:
+                    key = (order.id, sub_no, ch.get("drawing_number") or ch["name"])
+                    if key in seen_new:
+                        errs.append("this new component appears twice in the file")
+                    seen_new.add(key)
+                    ops.append({"row": n, "action": "create", "order": order, "sub": sub, "sub_no": sub_no, "changes": ch})
+        errors += [{"row": n, "error": e} for e in errs]
+
+    if errors:
+        return {"ok": False, "errors": errors, "summary": {}}
+    changed_ops = [o for o in ops if o["action"] == "create" or o["changes"]]
+    preview = [{"row": o["row"], "action": o["action"],
+                "component": o["comp"].name if o["action"] == "update" else o["changes"]["name"],
+                "changes": {k: str(v) for k, v in o["changes"].items()}} for o in changed_ops[:200]]
+    summary = {"components_updated": sum(1 for o in ops if o["action"] == "update" and o["changes"]),
+               "components_created": sum(1 for o in ops if o["action"] == "create"),
+               "components_unchanged": sum(1 for o in ops if o["action"] == "update" and not o["changes"]),
+               "orders_updated": len(order_changes)}
+    if dry_run:
+        return {"ok": True, "dry_run": True, "errors": [], "summary": summary, "preview": preview}
+
+    for oid, oc in order_changes.items():
+        o = db.get(Order, oid)
+        old = o.expected_delivery
+        for k, v in oc.items():
+            setattr(o, k, v)
+        if "expected_delivery" in oc and oc["expected_delivery"] != old:
+            notify_delivery_changed(db, o, old)
+    for op in ops:
+        if op["action"] == "update":
+            if op["changes"]:
+                apply_component_changes(db, op["comp"], op["changes"])
+            continue
+        sub = op["sub"] or db.scalar(select(Suborder).where(Suborder.suborder_number == op["sub_no"]))
+        if sub is None:
+            sub = Suborder(order_id=op["order"].id, suborder_number=op["sub_no"])
+            db.add(sub)
+            db.flush()
+        ch = op["changes"]
+        c = Component(suborder_id=sub.id, name=ch["name"], drawing_number=ch.get("drawing_number", ""),
+                      material_id=ch.get("material_id"), thickness_mm=ch.get("thickness_mm"), length_mm=ch.get("length_mm"),
+                      width_mm=ch.get("width_mm"), required_qty=ch["required_qty"], priority=ch.get("priority", 2),
+                      delivery_date=ch.get("delivery_date") or sub.delivery_date or op["order"].expected_delivery)
+        db.add(c)
+        db.flush()
+        wf.build_default_workflow(db, c, user)
+    return {"ok": True, "dry_run": False, "errors": [], "summary": summary, "preview": preview}

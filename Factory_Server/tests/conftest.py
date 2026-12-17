@@ -50,7 +50,7 @@ def db():
         yield s
 
 
-def make_user(db, username, role="worker", password="Passw0rd!x", full_name=None, department_id=None):
+def make_user(db, username, role="employee", password="Passw0rd!x", full_name=None, department_id=None):
     from sqlalchemy import select
     from app.models import Employee, Role, User
     r = db.scalar(select(Role).where(Role.name == role))
@@ -65,7 +65,7 @@ def make_user(db, username, role="worker", password="Passw0rd!x", full_name=None
 @pytest.fixture()
 def users(client, db):
     """One user per default role, all with password Passw0rd!x"""
-    return {r: make_user(db, r, r) for r in ("owner", "admin", "supervisor", "worker")}
+    return {r: make_user(db, r, r) for r in ("owner", "admin", "employee")}
 
 
 def login(client, username, password="Passw0rd!x"):
@@ -76,5 +76,5 @@ def login(client, username, password="Passw0rd!x"):
 
 @pytest.fixture()
 def H(client, users):
-    """Auth headers by role name: H['owner'], H['worker'] ..."""
+    """Auth headers by role name: H['owner'], H['employee'] ..."""
     return {name: login(client, name) for name in users}

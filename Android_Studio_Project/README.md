@@ -1,41 +1,48 @@
-# Factory Tantra - Mobile App (Flutter)
+# Factory Tantra - Android app (Flutter) V2.1
 
-Mobile client for the Factory Tantra server: worker task cards with XP/levels, bulk production entry, owner dashboard,
-orders, inventory, team/machines, notifications, reports. Works offline for production entries and syncs automatically.
+Mobile app for the Factory Tantra server (owner, admin, employee). The app talks only to YOUR factory server over the factory
+Wi-Fi or your VPN. No cloud.
 
-> **Status you should know:** the build environment for this delivery could not run the Flutter compiler. All files parse and
-> imports resolve; the non-UI core (`lib/core`) is analysed clean and verified live against the server, but the **UI has not been
-> compiled or run**. Expect a short fix-up on first `flutter analyze`. See the documentation package (`00_START_HERE`).
+## 1. One-time setup
+1. Install Android Studio and the Flutter SDK (see `03_Android_Installation_Guide` in the documentation ZIP).
+2. In this folder run `tool/bootstrap.ps1` (Windows PowerShell: `powershell -ExecutionPolicy Bypass -File .\tool\bootstrap.ps1`)
+   or `tool/bootstrap.sh` (macOS / Linux). It generates the `android/` folder for your Flutter version, adds the INTERNET and CAMERA
+   permissions, allows plain `http://` for the factory LAN, names the app "Factory Tantra" and runs `flutter pub get`.
+3. **Check the code first:** `flutter analyze` and `flutter test`.
+   The screens added or changed for V2.1 were written without a Flutter compiler and have **never been compiled**; expect a few small
+   messages to fix (renamed API, missing import). The first app version compiled cleanly on the owner's machine; the pure-Dart core
+   (`lib/core`) was analysed and exercised against a live server (`tool/verify_core.dart` 41 checks, `tool/verify_v21.dart` 47 checks).
 
-## First build
-1. Install Android Studio + Flutter (see `01_Installation_Guide_Android_Studio`).
-2. In this folder run `tool/bootstrap.sh` (Linux/macOS) or `tool/bootstrap.ps1` (Windows). It generates `android/` for your Flutter
-   version, allows network/cleartext LAN traffic, names the app "Factory Tantra", and runs `flutter pub get`.
-3. `flutter analyze` and `flutter test`.
-4. Connect a phone and `flutter run`, or `flutter build apk --release` ->
-   `build/app/outputs/flutter-apk/app-release.apk`.
-5. First screen: enter the server address (e.g. `192.168.1.50:8000`), sign in.
+## 2. Configure the server address
+On first launch the app asks for the server address, e.g. `http://192.168.1.20:8000` (the factory computer's LAN address) or the VPN address.
+It is stored on the phone; change it from the sign-in screen. Use `http://<ip>:8000/health` in the phone's browser to test it.
+For HTTPS (recommended on VPN / internet) remove `usesCleartextTraffic` from the manifest after putting the server behind HTTPS.
 
-## Structure
+## 3. Build and install
 ```
-lib/core/    pure Dart (no Flutter): network client + token refresh, models, offline queue & sync engine, maths
-lib/data/    platform pieces: package:http transport, SQLite queue/cache, secure token storage, WebSocket
-lib/state/   AppState: session, connectivity heartbeat, realtime ticks, automatic sync
-lib/features/ screens by area (auth, worker, owner, orders, inventory, team, alerts, reports, settings, home)
-lib/ui/      theme (dark industrial, amber/teal) and shared widgets
-test/        flutter_test unit tests (not run by the author)
-tool/        bootstrap scripts, verify_core.dart (live check against a server)
+flutter run                         # phone connected by USB, debugging on
+flutter build apk --release         # build/app/outputs/flutter-apk/app-release.apk
 ```
-Nothing about the factory is hard-coded: the server address is entered in the app; stages, materials, departments, machines and
-roles all come from the server.
+Copy the APK to each phone and install it (allow "install unknown apps").
 
-## Verify the core against a live server (no Flutter needed)
-```bash
-dart run tool/verify_core.dart http://SERVER:8000     # needs demo data: python -m seed.sample_data on the server
-```
-33 checks: login, parsing, offline queue, lost-response replays (no double counting), conflicts, atomic bulk, token refresh.
+## 3b. iPhone (optional)
+See `31_iOS_App_with_Codemagic` in the documentation ZIP. In short: push this folder to a private GitHub repository, connect it to Codemagic, run the `check-and-android`
+workflow in `codemagic.yaml` first (compiles, analyses, tests, builds an APK - no Apple account), then `ios-testflight` once you have an Apple Developer membership and an
+App Store Connect API key. **Never run yet** - expect to fix small things on the first iOS build. `tool/ci_prepare.sh` and `tool/ci_patch.py` generate and configure `android/` and `ios/` in CI.
 
-## Notes
-- Android only has been targeted (iOS code is portable but never built).
-- Inventory and order edits require a live connection by design; only production entries are queued offline.
-- For HTTPS, remove `android:usesCleartextTraffic="true"` from the manifest after switching the server to `https://`.
+## 4. Roles
+Exactly three: **owner**, **admin**, **employee**. The tabs a person sees come from the permissions the server gives their role.
+
+## 5. Structure
+`lib/core` pure Dart (API client, models, forms, offline queue, sync engine, Excel decision logic) - no Flutter imports.
+`lib/data` http, SQLite, secure storage, WebSocket, draft store. `lib/state` app state. `lib/features/*` screens. `lib/ui` theme + widgets.
+`test/` unit tests (flutter_test). `tool/` bootstrap scripts and live harnesses.
+
+## 6. Live checks against a running server (optional)
+With the server running on freshly seeded demo data and an owner (`owner` / `Owner@12345`, see `23_Developer_Notes`):
+`dart run tool/verify_core.dart http://SERVER:8000` and `dart run tool/verify_v21.dart http://SERVER:8000`.
+
+## 7. Features by role
+Employee: personal dashboard, my tasks, **available tasks (claim)**, production updates (offline-safe), history, notifications, my profile and availability, scan component QR.
+Admin: everything operational - orders and structure, Excel sync (preview / approve), stock (sheets, issue), team, task assignment, reports, settings.
+Owner: all of the above plus System health, permissions, audit.

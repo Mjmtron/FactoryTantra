@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
-from app.api import auth, catalog, dashboard, files, imports, inventory, notifications, orders, production, reports, users
+from app.api import auth, catalog, dashboard, employees, excel, files, insights, templates, imports, inventory, jobtitles, notifications, orders, production, reports, sheets, users
 from app.api.auth import limiter
 from app.core.config import get_settings
 from app.core.db import SessionLocal
@@ -20,9 +20,17 @@ log = logging.getLogger("tantra")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     from app.services.bootstrap import seed_defaults
-    with SessionLocal() as db:
-        seed_defaults(db)
-        db.commit()
+    from sqlalchemy.exc import OperationalError, ProgrammingError
+    try:
+        with SessionLocal() as db:
+            seed_defaults(db)
+            db.commit()
+    except OperationalError as e:
+        raise RuntimeError("Cannot reach PostgreSQL with the DATABASE_URL in .env (is PostgreSQL running, are the user, password and "
+                           "database right?). Run:  python run_server.py --check   for a diagnosis.  Details: " + str(e.orig)[:200]) from None
+    except ProgrammingError as e:
+        raise RuntimeError("The database tables are missing or out of date. Run:  python run_server.py   (it applies the migrations "
+                           "for you), or:  alembic upgrade head.  Details: " + str(e.orig)[:200]) from None
     task = asyncio.create_task(_deadline_loop())
     yield
     task.cancel()
@@ -41,7 +49,7 @@ async def _deadline_loop():
             log.exception("deadline scan failed")
 
 
-app = FastAPI(title=get_settings().app_name, version="1.0.0", lifespan=lifespan)
+app = FastAPI(title=get_settings().app_name, version="2.1.0", lifespan=lifespan)
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 app.add_middleware(SlowAPIMiddleware)
@@ -74,3 +82,10 @@ app.include_router(dashboard.router)
 app.include_router(files.router)
 app.include_router(imports.router)
 app.include_router(reports.router)
+app.include_router(jobtitles.router)
+app.include_router(employees.router)
+app.include_router(sheets.router)
+app.include_router(excel.router)
+app.include_router(excel.bulk)
+app.include_router(templates.router)
+app.include_router(insights.router)

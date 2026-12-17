@@ -9,7 +9,7 @@ from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.security import (decode_token, hash_password, make_access_token, make_refresh_token, verify_password)
 from app.models import User, UserSession
-from app.schemas.auth import ChangePasswordIn, LoginIn, RefreshIn, TokenOut
+from app.schemas.auth import ChangePasswordIn, LoginIn, RefreshIn, SelfUpdate, TokenOut
 from app.services.audit import audit
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -22,13 +22,15 @@ def user_out(u: User) -> dict:
     return {"id": u.id, "username": u.username, "full_name": u.full_name, "role": u.role.name,
             "is_active": u.is_active, "department_id": e.department_id if e else None,
             "department": e.department.name if e and e.department else None,
-            "workstation": e.workstation if e else "", "xp": e.xp if e else 0, "level": e.level if e else 1,
+            "job_title_id": e.job_title_id if e else None,
+            "job_title": e.job_title.name if e and e.job_title else None,
+            "workstation": e.workstation if e else "", "availability": e.availability if e else "available", "xp": e.xp if e else 0, "level": e.level if e else 1,
             "permissions": sorted(perms_of(u))}
 
 
 @router.post("/login", response_model=TokenOut)
 @limiter.limit(get_settings().rate_limit_login)
-def login(request: Request, body: LoginIn, db: Session = Depends(get_db)):
+def login(request: Request, body: LoginIn, db: Session = Depends(get_db, scope="function")):
     user = db.scalar(select(User).where(User.username == body.username))
     now = datetime.now(timezone.utc)
     # Same generic error for unknown user / bad password / deactivated, so accounts cannot be enumerated.
@@ -56,7 +58,7 @@ def login(request: Request, body: LoginIn, db: Session = Depends(get_db)):
 
 
 @router.post("/refresh", response_model=TokenOut)
-def refresh(body: RefreshIn, db: Session = Depends(get_db)):
+def refresh(body: RefreshIn, db: Session = Depends(get_db, scope="function")):
     data = decode_token(body.refresh_token, "refresh")
     if not data:
         raise HTTPException(401, "Invalid refresh token")
@@ -68,7 +70,7 @@ def refresh(body: RefreshIn, db: Session = Depends(get_db)):
 
 
 @router.post("/logout", status_code=204)
-def logout(cred=Depends(current_user), db: Session = Depends(get_db)):
+def logout(cred=Depends(current_user), db: Session = Depends(get_db, scope="function")):
     now = datetime.now(timezone.utc)
     for s in db.scalars(select(UserSession).where(UserSession.user_id == cred.id, UserSession.revoked_at.is_(None))):
         s.revoked_at = now  # simple policy: logout ends all of this user's sessions
@@ -81,9 +83,25 @@ def me(user: User = Depends(current_user)):
 
 
 @router.post("/change-password", status_code=204)
-def change_password(body: ChangePasswordIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def change_password(body: ChangePasswordIn, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")):
     if not verify_password(body.old_password, user.password_hash):
         raise HTTPException(400, "Old password is incorrect")
     user.password_hash = hash_password(body.new_password)
     user.must_change_password = False
     audit(db, user, "password.change", "user", user.id)
+
+
+@router.patch("/me")
+def update_me(body: SelfUpdate, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")):
+    """Anyone may edit their own name, username and phone. (Role changes need an administrator; the password has its own endpoint.)"""
+    d = body.model_dump(exclude_unset=True)
+    if d.get("username") and d["username"] != user.username:
+        if db.scalar(select(User).where(User.username == d["username"], User.id != user.id)):
+            raise HTTPException(409, "Username already exists")
+        user.username = d["username"]
+    if "full_name" in d:
+        user.full_name = d["full_name"]
+    if "phone" in d and user.employee:
+        user.employee.phone = d["phone"] or ""
+    audit(db, user, "profile.update", "user", user.id, d)
+    return user_out(user)

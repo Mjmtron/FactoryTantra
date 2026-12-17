@@ -1,3 +1,4 @@
+import 'drawing_viewer_screen.dart';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -47,6 +48,11 @@ class _AttachmentsBody extends StatelessWidget {
 
   Future<void> _open(BuildContext context, Map<String, dynamic> a) async {
     final app = context.read<AppState>();
+    if (asStr(a['filename']).toLowerCase().endsWith('.pdf')) {
+      // PDFs open in the in-app viewer (zoom, rotate, pages); other files are shared to another app as before
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => DrawingViewerScreen(files: [a])));
+      return;
+    }
     await runGuarded(context, () async {
       final bytes = await app.api.requestBytes('/attachments/${a['id']}/download');
       final dir = await getTemporaryDirectory();

@@ -286,6 +286,53 @@ Future<void> main(List<String> args) async {
   final dead = ApiClient(baseUrl: 'http://127.0.0.1:1', transport: io, tokens: MemoryTokenStore());
   check('unreachable server -> NetworkException / health=false', !(await dead.checkHealth()));
 
+  stdout.writeln('== staff features (admin session)');
+  final designer = users.firstWhere((u) => u['username'] == 'designer1');
+  final prof = await admin.get('/users/$designerId/profile') as Map<String, dynamic>;
+  final xp0 = (prof['gamification'] as Map)['xp'] as int;
+  check(
+    'profile has identity, job title, stats, daily series, devices',
+    (prof['user'] as Map)['job_title'] == 'Designer' &&
+        (prof['daily'] as List).length == 14 &&
+        (prof['stats'] as Map).containsKey('all') &&
+        prof.containsKey('devices'),
+  );
+  check(
+    'profile reflects the production recorded earlier',
+    ((prof['stats'] as Map)['all'] as Map)['pieces'] as int >= 10,
+    '${(prof['stats'] as Map)['all']}',
+  );
+  check('employee list shows job title', designer['job_title'] == 'Designer');
+  await admin.post('/users/$designerId/award-xp', {'xp': 25, 'reason': 'verification bonus'});
+  final prof2 = await admin.get('/users/$designerId/profile') as Map<String, dynamic>;
+  check(
+    'bonus XP is added and listed',
+    (prof2['gamification'] as Map)['xp'] == xp0 + 25 && ((prof2['bonus_awards'] as List).first as Map)['xp'] == 25,
+  );
+  final wl = (await admin.get('/employees/workload') as List).cast<Map<String, dynamic>>();
+  check(
+    'workload lists employees with open tasks and XP',
+    wl.isNotEmpty && wl.first.containsKey('open_tasks') && wl.first.containsKey('xp'),
+  );
+  final dry1 = await admin.post('/tasks/auto-assign', {'dry_run': true}) as Map<String, dynamic>;
+  final dry2 = await admin.post('/tasks/auto-assign', {'dry_run': true}) as Map<String, dynamic>;
+  check(
+    'auto-assign dry run proposes work and changes nothing',
+    (dry1['assigned'] as List).isNotEmpty && (dry1['assigned'] as List).length == (dry2['assigned'] as List).length,
+  );
+  final bytes = await admin.requestBytes('/import/export');
+  check('orders export is an Excel file', bytes.length > 500 && bytes[0] == 0x50 && bytes[1] == 0x4B);
+  try {
+    await ApiClient(
+      baseUrl: base,
+      transport: io,
+      tokens: adminTokens,
+    ).post('/users/$designerId/award-xp', {'xp': 0, 'reason': 'x'});
+    check('invalid bonus is refused', false, 'no exception');
+  } on ApiException catch (e) {
+    check('invalid bonus is refused (422)', e.status == 422);
+  }
+
   stdout.writeln('\n$passed passed, $failed failed');
   exit(failed == 0 ? 0 : 1);
 }

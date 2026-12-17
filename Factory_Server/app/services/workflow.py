@@ -19,17 +19,32 @@ def resequence(comp: Component):
 
 
 def build_default_workflow(db: Session, comp: Component, user: User | None = None,
-                           process_ids: list[int] | None = None):
-    """Create a component's steps from the processes flagged is_default (or an explicit list)."""
-    q = select(Process).where(Process.is_enabled.is_(True)).order_by(Process.default_sequence)
-    procs = db.scalars(q).all()
-    chosen = [p for p in procs if (p.id in process_ids if process_ids is not None else p.is_default)]
+                           process_ids: list[int] | None = None, template_id: int | None = None):
+    """Create a component's steps from a process TEMPLATE (copied, in template order), an explicit list, or the processes
+    flagged is_default. The component owns its steps afterwards; later template edits never change it."""
+    from app.models import ProcessTemplate, ProcessTemplateStep
+    tname = None
+    if template_id is not None:
+        t = db.get(ProcessTemplate, template_id)
+        if not t or not t.is_active:
+            raise HTTPException(422, "Unknown or inactive process template")
+        tname = t.name
+        rows = db.execute(select(ProcessTemplateStep, Process).join(Process, Process.id == ProcessTemplateStep.process_id)
+                          .where(ProcessTemplateStep.template_id == t.id).order_by(ProcessTemplateStep.sequence)).all()
+        chosen = [p for _, p in rows if p.is_enabled]
+        seqs = {p.id: s.sequence for s, p in rows}
+    else:
+        q = select(Process).where(Process.is_enabled.is_(True)).order_by(Process.default_sequence)
+        procs = db.scalars(q).all()
+        chosen = [p for p in procs if (p.id in process_ids if process_ids is not None else p.is_default)]
+        seqs = {p.id: p.default_sequence for p in chosen}
     for p in chosen:
-        comp.steps.append(ComponentProcess(process_id=p.id, sequence=p.default_sequence,
-                                           required_qty=comp.required_qty))
+        comp.steps.append(ComponentProcess(process_id=p.id, sequence=seqs[p.id], required_qty=comp.required_qty))
     db.flush()
     resequence(comp)
-    log_history(db, comp, user, "created", {"processes": [p.name for p in chosen]})
+    log_history(db, comp, user, "created", {"processes": [p.name for p in chosen], **({"template": tname} if tname else {})})
+    from app.services.assignment import auto_assign_new_steps  # local import avoids a cycle
+    auto_assign_new_steps(db, comp, user)
 
 
 def add_step(db: Session, comp: Component, process_id: int, user: User, after_step_id: int | None = None):
@@ -50,6 +65,10 @@ def add_step(db: Session, comp: Component, process_id: int, user: User, after_st
     db.flush()
     resequence(comp)
     log_history(db, comp, user, "added", {"process": proc.name, "step_id": step.id})
+    from app.services.assignment import auto_assign
+    from app.services.settings import auto_assign_enabled
+    if auto_assign_enabled(db):
+        auto_assign(db, user, [step])
     return step
 
 
@@ -71,6 +90,9 @@ def set_step_enabled(db: Session, comp: Component, step_id: int, enabled: bool, 
     if not enabled and step.status == "completed":
         raise HTTPException(409, "Cannot disable a completed step")
     step.is_enabled = enabled
+    if enabled and step.status == "cancelled":  # re-enabling a cancelled task puts it back in the queue
+        step.status = "assigned" if step.assigned_user_id else "not_started"
+        step.cancel_reason = ""
     log_history(db, comp, user, "enabled" if enabled else "disabled", {"process": step.process.name})
 
 

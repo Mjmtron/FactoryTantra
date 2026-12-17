@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from app.api.deps import current_user, require
 from app.core.db import get_db
-from app.models import (Achievement, Company, Component, ComponentProcess, Department, Employee, InventoryItem, Machine,
+from app.models import (XpAward, Achievement, Company, Component, ComponentProcess, Department, Employee, InventoryItem, Machine,
                         Order, ProductionLog, Suborder, User, UserAchievement)
 from app.services.xp import level_for_xp, xp_to_next_level
 
@@ -37,7 +37,7 @@ def _active_components(db: Session):
 
 
 @router.get("/dashboard/owner")
-def owner_dashboard(db: Session = Depends(get_db), _=Depends(require("dashboard.owner"))):
+def owner_dashboard(db: Session = Depends(get_db, scope="function"), _=Depends(require("dashboard.owner"))):
     today = date.today()
     rows = _active_components(db)
     comps = [r[0] for r in rows]
@@ -85,7 +85,7 @@ def _dept_perf(db: Session, since: datetime):
 
 
 @router.get("/dashboard/progress")
-def progress_breakdown(by: str, order_id: int | None = None, db: Session = Depends(get_db),
+def progress_breakdown(by: str, order_id: int | None = None, db: Session = Depends(get_db, scope="function"),
                        _=Depends(require("dashboard.owner"))):
     """by = order | company | suborder | component | employee | department | stage"""
     if by in ("order", "company", "suborder", "component"):
@@ -134,7 +134,7 @@ def progress_breakdown(by: str, order_id: int | None = None, db: Session = Depen
 
 
 @router.get("/me/stats")
-def my_stats(db: Session = Depends(get_db), user: User = Depends(current_user)):
+def my_stats(db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)):
     emp = user.employee
     sod = _start_of_day()
     today_done = db.scalar(select(func.coalesce(func.sum(ProductionLog.completed_delta), 0))
@@ -157,17 +157,23 @@ def my_stats(db: Session = Depends(get_db), user: User = Depends(current_user)):
 
 
 @router.get("/leaderboard")
-def leaderboard(period: str = "week", scope: str = "employee", db: Session = Depends(get_db), _=Depends(current_user)):
+def leaderboard(period: str = "week", scope: str = "employee", db: Session = Depends(get_db, scope="function"), _=Depends(current_user)):
     since = {"day": _start_of_day(), "week": _start_of_day() - timedelta(days=7),
              "month": _start_of_day() - timedelta(days=30), "all": datetime(2000, 1, 1, tzinfo=timezone.utc)}.get(period)
     if since is None or scope not in ("employee", "department"):
         raise HTTPException(422, "period: day|week|month|all, scope: employee|department")
+    bonus = dict(db.execute(select(XpAward.user_id, func.sum(XpAward.amount)).where(XpAward.created_at >= since)
+                            .group_by(XpAward.user_id)).all())
     if scope == "employee":
-        q = (select(User.id, User.full_name, func.sum(ProductionLog.xp_awarded), func.sum(ProductionLog.completed_delta))
-             .join(ProductionLog, ProductionLog.user_id == User.id).where(ProductionLog.created_at >= since)
-             .group_by(User.id, User.full_name).order_by(func.sum(ProductionLog.xp_awarded).desc()).limit(50))
-        return [{"rank": i, "user_id": u, "name": n, "xp": int(x or 0), "pieces": int(p or 0)}
-                for i, (u, n, x, p) in enumerate(db.execute(q), start=1)]
+        q = (select(User.id, User.full_name, func.coalesce(func.sum(ProductionLog.xp_awarded), 0),
+                    func.coalesce(func.sum(ProductionLog.completed_delta), 0))
+             .outerjoin(ProductionLog, (ProductionLog.user_id == User.id) & (ProductionLog.created_at >= since))
+             .where(User.is_active.is_(True)).group_by(User.id, User.full_name))
+        rows = [(u, n, int(x or 0) + int(bonus.get(u, 0)), int(pcs or 0), int(bonus.get(u, 0)))
+                for u, n, x, pcs in db.execute(q) if (x or pcs or bonus.get(u))]
+        rows.sort(key=lambda r: -r[2])
+        return [{"rank": i, "user_id": u, "name": n, "xp": x, "pieces": p, "bonus_xp": b}
+                for i, (u, n, x, p, b) in enumerate(rows[:50], start=1)]
     q = (select(Department.name, func.sum(ProductionLog.xp_awarded), func.sum(ProductionLog.completed_delta))
          .select_from(Department).join(Employee, Employee.department_id == Department.id)
          .join(ProductionLog, ProductionLog.user_id == Employee.user_id).where(ProductionLog.created_at >= since)

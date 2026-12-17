@@ -7,6 +7,10 @@ import '../reports/reports_screen.dart';
 import 'leaderboard_screen.dart';
 import 'sync_status_screen.dart';
 import 'workflow_screen.dart';
+import '../orders/scan_screen.dart';
+import '../owner/system_health_screen.dart';
+import 'job_titles_screen.dart';
+import '../team/worker_profile_screen.dart';
 
 class MoreMenu extends StatelessWidget {
   const MoreMenu({super.key});
@@ -20,10 +24,18 @@ class MoreMenu extends StatelessWidget {
         switch (v) {
           case 'leaderboard':
             open(const LeaderboardScreen());
+          case 'profile':
+            open(WorkerProfileScreen(userId: app.user!.id));
+          case 'jobtitles':
+            open(const JobTitlesScreen());
           case 'workflow':
             open(const WorkflowScreen());
           case 'reports':
             open(const ReportsScreen());
+          case 'scan':
+            open(const ScanScreen());
+          case 'health':
+            open(const SystemHealthScreen());
           case 'sync':
             open(const SyncStatusScreen());
           case 'server':
@@ -53,6 +65,15 @@ class MoreMenu extends StatelessWidget {
           value: 'leaderboard',
           child: ListTile(leading: Icon(Icons.leaderboard), title: Text('Leaderboard')),
         ),
+        const PopupMenuItem(
+          value: 'profile',
+          child: ListTile(leading: Icon(Icons.badge), title: Text('My profile')),
+        ),
+        if (app.can('jobtitles.write'))
+          const PopupMenuItem(
+            value: 'jobtitles',
+            child: ListTile(leading: Icon(Icons.work_outline), title: Text('Job titles')),
+          ),
         if (app.can('workflow.configure'))
           const PopupMenuItem(
             value: 'workflow',
@@ -62,6 +83,15 @@ class MoreMenu extends StatelessWidget {
           const PopupMenuItem(
             value: 'reports',
             child: ListTile(leading: Icon(Icons.assessment_outlined), title: Text('Reports')),
+          ),
+        const PopupMenuItem(
+          value: 'scan',
+          child: ListTile(leading: Icon(Icons.qr_code_scanner), title: Text('Scan component QR')),
+        ),
+        if (app.can('system.configure'))
+          const PopupMenuItem(
+            value: 'health',
+            child: ListTile(leading: Icon(Icons.monitor_heart_outlined), title: Text('System health')),
           ),
         const PopupMenuItem(
           value: 'sync',

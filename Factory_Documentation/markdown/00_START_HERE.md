@@ -1,56 +1,71 @@
-# Factory Tantra - Start Here
+# Factory Tantra V2.1 - Start Here
 
-Factory Tantra is a self-hosted factory management system: a **server** that runs on your factory computer
-(the single source of truth) and a **mobile app** that owners, administrators, supervisors and workers install on
-their phones. No cloud service, no subscription.
+Factory Tantra is a self-hosted factory management system for a sheet-metal / laser-cutting factory: a **server**
+(FastAPI + PostgreSQL) on the factory computer is the single source of truth, and a **mobile app** (Flutter, Android)
+is used by the owner, administrators and employees. No cloud service, no subscription.
 
 ## The three ZIP files
 
-| ZIP | What it is | Use it for |
+| ZIP | Contents | Use |
 |---|---|---|
-| `Factory_Server.zip` | FastAPI + PostgreSQL backend, scripts, Docker files, tests | Install **first**, on the factory computer |
-| `Android_Studio_Project.zip` | Flutter app source (app name **Factory Tantra**) | Build the APK once, install on phones |
-| `Factory_Documentation.zip` | This manual | Reference |
+| `Factory_Server.zip` | Server source, 7 Alembic migrations, scripts, Docker files, 163 tests | Install first, on the factory computer |
+| `Factory_Android_Studio_Project.zip` | Flutter project source (`lib/`, `test/`, `tool/`) | Run `tool/bootstrap`, build the APK |
+| `Factory_Documentation.zip` | This manual (Markdown, PDF, DOCX, diagrams) | Reference |
 
 ## Order of work
+1. Server: install Python 3.12 and PostgreSQL, then run **`start_server.bat`** (Windows) or **`./start_server.sh`** (Linux): it sets up everything that is missing, with no virtual environment needed (`04_Server_Installation_Guide`, section 0). Windows scripts and Docker were not tested.
+2. The launcher asks you to create the owner account (or `python -m scripts.create_owner`).
+3. Check `http://<server-ip>:8000/docs` from a phone on the factory Wi-Fi.
+4. App: `03_Android_Installation_Guide` - `tool/bootstrap`, `flutter analyze`, `flutter test`, `flutter build apk`.
+5. Sign in as owner, create departments, job titles and employees (Team tab).
+6. Remote access and backups: `06_Network_VPN_Remote_Access`, `17_Backup_and_Restore`.
 
-1. **Extract `Factory_Server.zip`** on the factory computer and follow `02_Server_Setup_Guide`.
-   Linux: `./scripts/install.sh --owner-user owner --owner-name "Your Name"`.
-   Windows: `.\scripts\install.ps1 -OwnerUser owner -OwnerName "Your Name"` (see the status note below).
-2. **Create the first owner account** - the installer asks for the owner password. (Manually:
-   `python -m scripts.create_owner --username owner --full-name "Your Name"`.)
-3. **Check the server**: open `http://<factory-computer-ip>:8000/docs` in a browser from a phone on the same Wi-Fi.
-4. **Extract `Android_Studio_Project.zip`**, run `tool/bootstrap.sh` (or `tool/bootstrap.ps1`), then follow
-   `01_Installation_Guide_Android_Studio` to build the APK.
-5. **Install the APK on phones**, open the app, enter the server address (`http://<factory-computer-ip>:8000`),
-   sign in as the owner, then create employees in the **Team** tab.
-6. (Optional) Load demo data to explore: `python -m seed.sample_data` (demo password `Demo@12345` - remove before real use).
-7. Configure remote access and backups: `03_Remote_Access_Guide`, `09_Backup_and_Recovery_Guide`.
+**iPhone users:** `31_iOS_App_with_Codemagic`. **Continuing in a new chat:** use `Factory_Tantra_Handoff_V2.1.md` (delivered next to the three ZIPs).
 
-## What was verified, and what was not (please read)
+## What V2.1 changed (short)
+- Exactly three roles: **owner, admin, employee**. Supervisors were converted to employees by migration `0004`.
+- Employee task preferences, availability, maximum active tasks, self-claiming of tasks, a new assignment engine.
+- Sheet inventory by material, grade, thickness and sheet size (mm / kg), department issue and return, adjustments.
+- Excel synchronisation: preview, decisions, approval, revision history, stable component identity, bulk editor.
+- Process templates, order tree and dashboard, QR codes, drawing viewer, rework list, System Health, new reports.
+- Forms keep what the user typed; the progress form can require the machine (owner switch).
 
-Honest status of this delivery. Full details are in `13_Test_and_Verification_Report`.
+## READ THIS: what was verified and what was not
+**Verified by running** (details in `26_Testing_Report`): 163 server tests on real PostgreSQL 16; the original 41 and
+new 47 live checks of the Dart core against a running server; Dart analysis of `lib/core`; migrations up, down and up;
+backup -> destroy -> restore.
+**NOT verified:** the Flutter UI could not be compiled here (no Flutter SDK is reachable). Every screen added or edited in
+V2.1 is **unverified until you run `flutter analyze` and `flutter test`** on your machine - expect small fixes.
+Also not verified: APK build, real phones, QR camera scanning, Windows scripts, Docker, real factory Wi-Fi/VPN.
 
-**Verified by actually running it**
-- Server: **71 automated tests pass** against a real PostgreSQL 16 database created by the real migrations
-  (authentication, permissions, inventory ledger, concurrency, workflow, production rules, offline-sync endpoints,
-  WebSocket broadcasts, reports in JSON/Excel/PDF, Excel/CSV import, file upload security, deadline alerts).
-- The full factory scenario (Company X -> Order 1001 -> 10 components -> reservation -> every stage by different
-  workers -> inventory ledger consistency) passes end to end.
-- Backup -> destroy data -> restore was run for real (database and uploaded files recovered).
-- The Linux installer was run in a clean directory (virtualenv, `.env`, database, migrations, owner account,
-  start/health/stop/restart).
-- The app's **non-UI core** (API client, token refresh, models, offline queue and sync engine) passes Dart static
-  analysis with zero issues and **33 live checks** against the running server, including offline queueing, lost
-  responses that must not double-count, conflicts and token refresh.
+## Guide index
 
-**NOT verified - you must test these**
-- **The Flutter UI and the APK build.** The build environment used to create this delivery could not install the
-  Flutter SDK or Android SDK. All 42 Dart files parse correctly and imports resolve, but the UI code has **not been
-  compiled**. Expect to run `flutter analyze` and possibly fix small compile errors on first build. The unit tests in
-  `test/` (written with `flutter_test`) have not been run.
-- Windows PowerShell scripts and `docker-compose.yml` (written carefully, not executed).
-- iOS (the code is portable, never built), real phones, real factory Wi-Fi, and multiple phones at once.
-- Remote access through your router/ISP (depends on your network).
-
-Known gaps against the original specification are listed in `11_Roadmap_and_Known_Limitations`.
+- `01_System_Architecture` - System Architecture
+- `02_Project_Folder_Structure` - Project Folder Structure
+- `03_Android_Installation_Guide` - Installation Guide - Android Studio, Flutter and the Mobile App
+- `04_Server_Installation_Guide` - Server Setup Guide (includes the Database Guide)
+- `05_PostgreSQL_and_Migrations` - PostgreSQL Setup and Migrations
+- `06_Network_VPN_Remote_Access` - Remote Access Guide
+- `07_Roles_and_Permissions` - Roles and Permissions
+- `08_Employee_Management_and_Task_Assignment` - Employee Management and Task Assignment
+- `09_Inventory_Management` - Inventory Management
+- `10_Material_Specifications_and_Sheet_Sizes` - Material Specifications and Sheet Sizes
+- `11_Department_Consumption_Guide` - Department Consumption
+- `12_Orders_Products_and_Process_Templates` - Orders, Products and Process Templates
+- `13_Task_Assignment_Quick_Guide` - Task Assignment - Quick Guide
+- `14_Excel_Import_Template` - Excel Import Template
+- `15_Excel_Synchronisation_and_Revisions` - Excel Synchronisation and Revision Management
+- `16_Offline_Operation_and_Connectivity` - Offline Operation and Connectivity
+- `17_Backup_and_Restore` - Backup and Recovery Guide
+- `18_Server_Operations_Commands` - Factory Tantra - Server Operations Guide
+- `19_Security_Guide` - Security Guide
+- `20_Deployment_and_Updates` - Deployment Guide
+- `21_API_Documentation` - API Documentation
+- `22_Database_Schema` - Database Schema
+- `23_Developer_Notes` - Developer Notes
+- `24_Feature_Modification_Guide` - Feature Modification Guide
+- `25_Troubleshooting_Guide` - Troubleshooting Guide
+- `26_Testing_Report` - Testing Report (V2.1)
+- `27_Version_History` - Version History
+- `28_Known_Limitations_and_Roadmap` - Known Limitations
+- `31_iOS_App_with_Codemagic` - Getting the iOS App with Codemagic

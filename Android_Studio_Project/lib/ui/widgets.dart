@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../core/util/connection_state.dart';
 import '../state/app_state.dart';
 import 'theme.dart';
 
@@ -277,28 +278,51 @@ class OfflineBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
-    if (s.online && s.pending == 0 && s.conflicts == 0) return const SizedBox.shrink();
-    final color = !s.online ? Palette.red : (s.conflicts > 0 ? Palette.orange : Palette.amber);
-    final text = !s.online
-        ? 'Offline - changes are saved on this phone${s.pending > 0 ? ' (${s.pending} waiting)' : ''}'
-        : (s.pending > 0 ? 'Syncing ${s.pending} update(s)...' : '${s.conflicts} update(s) need your attention');
+    final st = s.connState;
+    if (st == ConnState.connected && s.pending == 0 && s.conflicts == 0) return const SizedBox.shrink();
+    final color = switch (st) {
+      ConnState.deviceOffline || ConnState.serverUnavailable => Palette.red,
+      ConnState.reconnecting => Palette.amber,
+      ConnState.connected => s.conflicts > 0 ? Palette.orange : Palette.amber,
+    };
+    final title = st == ConnState.connected
+        ? (s.conflicts > 0 ? 'NEEDS ATTENTION' : 'SYNCING')
+        : connStateLabel(st);
+    final detail = st == ConnState.connected
+        ? (s.conflicts > 0 ? '${s.conflicts} offline update(s) were rejected or failed' : 'Sending ${s.pending} update(s)...')
+        : connStateExplain(st);
+    final facts = <String>[
+      'Last connection: ${sinceText(s.lastServerOk, DateTime.now())}',
+      '${s.pending} waiting',
+      if (s.conflicts > 0) '${s.conflicts} failed',
+    ].join('  |  ');
     return Material(
       color: color.withOpacity(0.18),
       child: InkWell(
         onTap: () => Navigator.of(context).pushNamed('/sync'),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
           child: Row(
             children: [
-              Icon(!s.online ? Icons.wifi_off : Icons.sync, size: 16, color: color),
+              Icon(st == ConnState.connected ? Icons.sync : Icons.cloud_off, size: 18, color: color),
               const SizedBox(width: 8),
               Expanded(
-                child: Text(
-                  text,
-                  style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w700),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w800)),
+                    Text(detail, style: TextStyle(color: color, fontSize: 11)),
+                    Text(facts, style: const TextStyle(color: Colors.white54, fontSize: 10)),
+                  ],
                 ),
               ),
-              Icon(Icons.chevron_right, size: 16, color: color),
+              TextButton(
+                onPressed: () async {
+                  final msg = await context.read<AppState>().syncNow();
+                  if (context.mounted) toast(context, msg);
+                },
+                child: Text(st == ConnState.connected ? 'Sync now' : 'Retry', style: TextStyle(color: color)),
+              ),
             ],
           ),
         ),
@@ -350,8 +374,11 @@ Future<bool> confirmDialog(BuildContext context, String title, String message, {
 
 /// Small helper: labelled text field used by the many create/edit dialogs.
 class Field extends StatelessWidget {
-  const Field(this.label, this.controller, {super.key, this.keyboard, this.obscure = false, this.lines = 1});
+  const Field(this.label, this.controller,
+      {super.key, this.keyboard, this.obscure = false, this.lines = 1, this.error, this.onChanged});
   final String label;
+  final String? error; // shown in red under the field (a missing / invalid value is highlighted, never lost)
+  final ValueChanged<String>? onChanged;
   final TextEditingController controller;
   final TextInputType? keyboard;
   final bool obscure;
@@ -364,7 +391,8 @@ class Field extends StatelessWidget {
       keyboardType: keyboard,
       obscureText: obscure,
       maxLines: obscure ? 1 : lines,
-      decoration: InputDecoration(labelText: label),
+      onChanged: onChanged,
+      decoration: InputDecoration(labelText: label, errorText: error),
     ),
   );
 }

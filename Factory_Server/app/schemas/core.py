@@ -6,13 +6,19 @@ from pydantic import BaseModel, Field
 class MaterialIn(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     grade: str = ""
+    family: str = Field(default="", max_length=50)
     density_g_cm3: Decimal = Field(default=Decimal("7.85"), gt=0, le=25)
+    min_thickness_mm: Decimal | None = Field(default=None, gt=0, le=500)
+    max_thickness_mm: Decimal | None = Field(default=None, gt=0, le=500)
 
 
 class MaterialPatch(BaseModel):
     name: str | None = None
     grade: str | None = None
+    family: str | None = Field(default=None, max_length=50)
     density_g_cm3: Decimal | None = Field(default=None, gt=0, le=25)
+    min_thickness_mm: Decimal | None = Field(default=None, gt=0, le=500)
+    max_thickness_mm: Decimal | None = Field(default=None, gt=0, le=500)
     is_active: bool | None = None
 
 
@@ -30,6 +36,7 @@ class ProcessIn(BaseModel):
     consumes_material: bool = False
     is_final: bool = False
     complexity: int = Field(default=1, ge=1, le=10)
+    std_minutes_per_piece: float = Field(default=1.0, gt=0, le=10000)
     config: dict = {}
     department_ids: list[int] = []
 
@@ -44,6 +51,7 @@ class ProcessPatch(BaseModel):
     consumes_material: bool | None = None
     is_final: bool | None = None
     complexity: int | None = Field(default=None, ge=1, le=10)
+    std_minutes_per_piece: float | None = Field(default=None, gt=0, le=10000)
     config: dict | None = None
     department_ids: list[int] | None = None
 

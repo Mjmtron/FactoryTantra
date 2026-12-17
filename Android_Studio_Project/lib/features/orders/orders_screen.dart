@@ -1,7 +1,11 @@
+import 'dart:io';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../core/models/models.dart';
 import '../../core/network/api_exception.dart';
@@ -9,6 +13,7 @@ import '../../core/util/json_util.dart';
 import '../../state/app_state.dart';
 import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
+import 'excel_sync_screen.dart';
 import 'order_detail_screen.dart';
 
 class OrdersScreen extends StatefulWidget {
@@ -106,6 +111,89 @@ class _OrdersScreenState extends State<OrdersScreen> {
         Navigator.of(context).push(MaterialPageRoute(builder: (_) => OrderDetailScreen(orderId: asInt(o['id']))));
       }
     });
+  }
+
+  /// Download current orders (all components, with component_id) as Excel so they can be edited and re-uploaded.
+  Future<void> _exportExcel() async {
+    final app = context.read<AppState>();
+    await runGuarded(context, () async {
+      final bytes = await app.api.requestBytes('/import/export');
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/orders_export.xlsx');
+      await file.writeAsBytes(bytes);
+      await Share.shareXFiles([XFile(file.path)], subject: 'Factory Tantra orders');
+    });
+  }
+
+  /// Bulk UPDATE of existing orders/components (and adding components) from an edited export / Excel / CSV.
+  /// The server validates the whole file first; a dry run shows exactly what would change.
+  Future<void> _bulkUpdate() async {
+    final app = context.read<AppState>();
+    final pick = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['xlsx', 'csv'], withData: true);
+    if (pick == null || pick.files.isEmpty || pick.files.first.bytes == null) return;
+    final f = pick.files.first;
+    Future<Map<String, dynamic>> send(bool dry) async {
+      try {
+        return (await app.api.upload('/import/orders/update', fileField: 'file', filename: f.name, bytes: f.bytes!, fields: {'dry_run': '$dry'})) as Map<String, dynamic>;
+      } on ApiException catch (e) {
+        if (e.status == 422 && e.details is Map) return Map<String, dynamic>.from(e.details as Map);
+        rethrow;
+      }
+    }
+
+    try {
+      final check = await send(true);
+      if (!mounted) return;
+      if (check['ok'] != true) {
+        final errs = asMapList(check['errors']);
+        await showDialog<void>(
+          context: context,
+          builder: (c) => AlertDialog(
+            title: Text('${errs.length} problem(s) - nothing was changed'),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: ListView(shrinkWrap: true, children: [
+                for (final e in errs.take(60)) Text(asInt(e['row']) > 0 ? 'Row ${e['row']}: ${e['error']}' : '${e['error']}'),
+              ]),
+            ),
+            actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('OK'))],
+          ),
+        );
+        return;
+      }
+      final sm = Map<String, dynamic>.from(check['summary'] as Map);
+      final preview = asMapList(check['preview']);
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('Apply these changes?'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: ListView(shrinkWrap: true, children: [
+              Text('${sm['components_updated']} updated, ${sm['components_created']} new, ${sm['components_unchanged']} unchanged, ${sm['orders_updated']} order(s) changed.'),
+              const SizedBox(height: 8),
+              for (final p in preview.take(40))
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text('${asStr(p['action']) == 'create' ? 'NEW' : 'EDIT'}  ${asStr(p['component'])}: ${(p['changes'] as Map).entries.map((e) => '${e.key}=${e.value}').join(', ')}',
+                      style: const TextStyle(fontSize: 12)),
+                ),
+              if (preview.length > 40) Text('... and ${preview.length - 40} more'),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('APPLY')),
+          ],
+        ),
+      );
+      if (go != true || !mounted) return;
+      await send(false);
+      app.tick++;
+      if (mounted) toast(context, 'Orders updated');
+    } catch (e) {
+      if (mounted) toast(context, errText(e), error: true);
+    }
   }
 
   Future<void> _import() async {
@@ -207,7 +295,24 @@ class _OrdersScreenState extends State<OrdersScreen> {
                   ],
                 ),
                 if (app.can('orders.import'))
-                  IconButton(tooltip: 'Import Excel/CSV', icon: const Icon(Icons.upload_file), onPressed: _import),
+                  PopupMenuButton<String>(
+                    tooltip: 'Excel / CSV',
+                    icon: const Icon(Icons.table_view),
+                    onSelected: (v) {
+                      if (v == 'sync') {
+                        Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ExcelSyncScreen())).then((_) => app.tick++);
+                      }
+                      if (v == 'new') _import();
+                      if (v == 'update') _bulkUpdate();
+                      if (v == 'export') _exportExcel();
+                    },
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(value: 'sync', child: ListTile(leading: Icon(Icons.sync_alt), title: Text('Excel sync (preview & approve)'))),
+                      PopupMenuItem(value: 'export', child: ListTile(leading: Icon(Icons.download), title: Text('Download orders as Excel'))),
+                      PopupMenuItem(value: 'update', child: ListTile(leading: Icon(Icons.edit_document), title: Text('Update orders from Excel'))),
+                      PopupMenuItem(value: 'new', child: ListTile(leading: Icon(Icons.upload_file), title: Text('Import NEW orders'))),
+                    ],
+                  ),
               ],
             ),
           ),

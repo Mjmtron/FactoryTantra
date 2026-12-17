@@ -62,6 +62,7 @@ class ComponentIn(BaseModel):
     delivery_date: date | None = None
     priority: int = Field(default=2, ge=1, le=4)
     process_ids: list[int] | None = None  # None = default workflow; list = custom workflow for this component
+    template_id: int | None = None        # copy the steps of a manufacturing process template (wins over process_ids)
 
 
 class ComponentPatch(BaseModel):

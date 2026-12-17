@@ -24,7 +24,7 @@ def _dir() -> Path:
 
 @router.post("", status_code=201)
 async def upload(owner_type: str = Form(...), owner_id: int = Form(...), file: UploadFile = File(...),
-                 db: Session = Depends(get_db), user: User = Depends(require("orders.read"))):
+                 db: Session = Depends(get_db, scope="function"), user: User = Depends(require("orders.read"))):
     if owner_type not in OWNERS:
         raise HTTPException(422, f"owner_type must be one of {sorted(OWNERS)}")
     owner = db.get(OWNERS[owner_type], owner_id)
@@ -56,13 +56,13 @@ async def upload(owner_type: str = Form(...), owner_id: int = Form(...), file: U
 
 
 @router.get("")
-def list_attachments(owner_type: str, owner_id: int, db: Session = Depends(get_db), _=Depends(require("orders.read"))):
+def list_attachments(owner_type: str, owner_id: int, db: Session = Depends(get_db, scope="function"), _=Depends(require("orders.read"))):
     rows = db.scalars(select(Attachment).where(Attachment.owner_type == owner_type, Attachment.owner_id == owner_id))
     return [{"id": a.id, "filename": a.filename, "size_bytes": a.size_bytes, "created_at": a.created_at} for a in rows]
 
 
 @router.get("/{aid}/download")
-def download(aid: int, db: Session = Depends(get_db), _=Depends(require("orders.read"))):
+def download(aid: int, db: Session = Depends(get_db, scope="function"), _=Depends(require("orders.read"))):
     a = db.get(Attachment, aid)
     path = _dir() / a.stored_name if a else None
     if not a or not path.exists():
@@ -71,7 +71,7 @@ def download(aid: int, db: Session = Depends(get_db), _=Depends(require("orders.
 
 
 @router.delete("/{aid}", status_code=204)
-def delete(aid: int, db: Session = Depends(get_db), user: User = Depends(require("orders.write"))):
+def delete(aid: int, db: Session = Depends(get_db, scope="function"), user: User = Depends(require("orders.write"))):
     a = db.get(Attachment, aid)
     if not a:
         raise HTTPException(404, "File not found")

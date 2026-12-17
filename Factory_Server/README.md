@@ -16,7 +16,7 @@ Windows: `scripts\install.ps1` (see the Server Setup Guide; not executed by the 
 | Start / stop / restart | `scripts/start.sh` / `stop.sh` / `restart.sh` | `scripts\start.ps1` / `stop.ps1` / `restart.ps1` |
 | Health | `scripts/health.sh` (exit 0/1), `GET /health` | `scripts\health.ps1` |
 | Backup / restore | `python -m scripts.backup` / `python -m scripts.restore FILE.zip --yes` | `scripts\backup.ps1` / `restore.ps1` |
-| Reset a password | `python -m scripts.reset_password --username NAME` | same |
+| List accounts / reset owner or admin password, rename | `python -m scripts.reset_account --list` / `--username owner --set-password [--new-username X --full-name "Y"]` | same |
 | Demo data (optional) | `python -m seed.sample_data` (password `Demo@12345`) | same |
 | Regenerate API/ER docs | `python -m scripts.gen_docs docs/generated` | same |
 
@@ -24,7 +24,7 @@ API docs once running: `http://<server>:8000/docs`. Full manuals are in `Factory
 
 ## Layout
 `app/api` (HTTP + permissions) -> `app/services` (business rules) -> `app/models` (SQLAlchemy) -> PostgreSQL.
-`migrations/` Alembic. `scripts/` install/backup/restore/ops. `seed/` optional demo data. `deploy/` systemd unit. `tests/` 71 tests.
+`migrations/` Alembic. `scripts/` install/backup/restore/ops. `seed/` optional demo data. `deploy/` systemd unit. `tests/` 163 tests.
 
 ## Tests
 Create a test database (never your real one) and run:
@@ -40,3 +40,22 @@ The tests build the schema from the real migrations, so they also validate them.
 - Production updates are validated (assignment, dependencies, overproduction, machine faults) and idempotent (`client_op_id`).
 - Deactivating an employee ends their access immediately.
 - Realtime events are sent only after the database commit.
+
+## Staff, job titles and automatic assignment (new)
+Owner/admin can edit names/usernames/job titles/passwords, add/deactivate/remove employees, give bonus XP, create job titles linked to stages, run
+**automatic job assignment** (least busy first, lowest XP breaks ties, manual override always possible) and **bulk-update orders from Excel**
+(`GET /import/export`, `POST /import/orders/update`). Each employee has a full profile (`GET /users/{id}/profile`). See the documentation package
+(`15_Server_Operations_Guide`, `16_Employee_Management_and_Auto_Assignment`).
+
+
+## Quick start (no virtual environment needed)
+Install Python 3.10+ (3.12 recommended) and PostgreSQL, then:
+- Windows: double-click `start_server.bat`  |  Linux / macOS: `./start_server.sh`  |  anywhere: `python run_server.py`
+
+The first start installs the packages, creates `.env`, the database user and the database (asks for the PostgreSQL administrator password once), applies the migrations,
+asks you to create the owner account and starts the server. `python run_server.py --check` only diagnoses. Run the tests with `pip install -r requirements-dev.txt` then `python -m pytest -q`.
+
+## V2.1 (see CHANGELOG_V2.1.md and the documentation ZIP)
+Three roles (owner / admin / employee); employee preferences, availability and self-claiming of tasks; sheet inventory by material, grade, thickness and size with
+department issue / return / adjustments; Excel synchronisation with preview, approval and revision history; process templates; order tree and dashboard; QR codes;
+PDF drawing pages; System Health; new reports. After updating from V1: back up, `pip install -r requirements.txt`, `alembic upgrade head`, restart.

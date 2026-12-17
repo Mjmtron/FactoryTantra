@@ -1,0 +1,78 @@
+# Codemagic workflows for Factory Tantra (see the guide "31_iOS_App_with_Codemagic").
+# EDIT the three values marked  <-- EDIT  before the first build, then commit and push.
+#
+# Free personal accounts get 500 macOS M2 minutes per month, so every workflow uses mac_mini_m2.
+
+workflows:
+
+  # ------------------------------------------------------------------------------------------------
+  # 1) Compile + analyse the whole app and build an Android APK. NO Apple account needed.
+  #    This is also the quickest way to find out whether the code compiles (flutter analyze / test).
+  # ------------------------------------------------------------------------------------------------
+  check-and-android:
+    name: Check code + Android APK
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      flutter: stable
+      xcode: latest
+      vars:
+        BUNDLE_ID: com.factorytantra.app            # <-- EDIT (must be the same in the iOS workflow below)
+    scripts:
+      - name: Prepare project (generate android/ + ios/, apply settings)
+        script: bash tool/ci_prepare.sh
+      - name: flutter analyze (errors and warnings fail the build; style hints / deprecations do not)
+        script: flutter analyze --no-fatal-infos
+      - name: flutter test
+        script: flutter test
+      - name: Build Android APK
+        script: flutter build apk --release
+    artifacts:
+      - build/app/outputs/flutter-apk/*.apk
+
+  # ------------------------------------------------------------------------------------------------
+  # 2) iOS build, signed automatically and uploaded to TestFlight.
+  #    Needs an Apple Developer Program membership and an App Store Connect API key (see the guide).
+  # ------------------------------------------------------------------------------------------------
+  ios-testflight:
+    name: iOS - TestFlight
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    integrations:
+      app_store_connect: Codemagic                  # <-- EDIT: the name you gave the API key in Codemagic (Teams / Integrations)
+    environment:
+      flutter: stable
+      xcode: latest
+      cocoapods: default
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.factorytantra.app    # <-- EDIT: same as BUNDLE_ID (a literal value is required here)
+      vars:
+        BUNDLE_ID: com.factorytantra.app            # <-- EDIT
+        # Set to "true" ONLY if the app must reach the server over plain http:// at a host NAME (e.g. through a VPN name).
+        # Plain http:// to LAN IP addresses already works without it. Prefer HTTPS.
+        ALLOW_HTTP_ANY: "false"
+    scripts:
+      - name: Prepare project (generate android/ + ios/, apply settings)
+        script: bash tool/ci_prepare.sh
+      - name: flutter analyze (only real errors stop the iOS build)
+        script: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: flutter test
+        script: flutter test
+      - name: Install CocoaPods dependencies
+        script: find . -name "Podfile" -execdir pod install \;
+      - name: Set up code signing on the Xcode project
+        script: xcode-project use-profiles
+      - name: Build the IPA
+        script: |
+          flutter build ipa --release \
+            --build-name=2.1.0 \
+            --build-number=$BUILD_NUMBER \
+            --export-options-plist=/Users/builder/export_options.plist
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: false                 # false = available to INTERNAL testers without Apple beta review

@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../core/forms/submit_controller.dart';
 import '../core/models/models.dart';
 import '../core/network/api_client.dart';
 import '../core/network/api_exception.dart';
@@ -11,8 +12,11 @@ import '../core/network/token_store.dart';
 import '../core/sync/local_store.dart';
 import '../core/sync/optimistic.dart';
 import '../core/sync/sync_engine.dart';
+import '../core/util/connection_state.dart';
 import '../core/util/json_util.dart';
+import '../data/device_network.dart';
 import '../data/package_http_transport.dart';
+import '../data/prefs_draft_store.dart';
 import '../data/realtime_service.dart';
 import '../data/settings_store.dart';
 
@@ -27,6 +31,7 @@ class AppState extends ChangeNotifier {
 
   late ApiClient api;
   late SyncEngine sync;
+  final DraftStore drafts = PrefsDraftStore(); // unsent form entries survive errors, lost signal and app restarts
   RealtimeService? _realtime;
   StreamSubscription? _rtSub;
   StreamSubscription? _syncSub;
@@ -35,7 +40,11 @@ class AppState extends ChangeNotifier {
   bool ready = false;
   AppUser? user;
   String? serverUrl;
-  bool online = true;
+  bool online = true; // the FACTORY SERVER answered its last probe (not "the phone has internet")
+  bool deviceNet = true; // the phone has some network (Wi-Fi / mobile / VPN)
+  int serverFailures = 0; // consecutive failed probes of the factory server
+  DateTime? lastServerOk; // last time the factory server answered
+  final DeviceNetwork _net = DeviceNetwork();
   int pending = 0;
   int conflicts = 0;
   int unread = 0;
@@ -43,6 +52,34 @@ class AppState extends ChangeNotifier {
   String? lastFlushMessage;
 
   bool can(String permission) => user?.can(permission) ?? false;
+
+  ConnState get connState => resolveConnState(deviceHasNetwork: deviceNet, lastServerOk: online, failures: serverFailures);
+
+  void _serverOk() {
+    online = true;
+    serverFailures = 0;
+    lastServerOk = DateTime.now();
+  }
+
+  /// "Sync now": re-check the phone network and the factory server, then push the offline queue.
+  /// Returns a short message for a toast.
+  Future<String> syncNow() async {
+    deviceNet = await _net.hasNetwork();
+    final ok = deviceNet && await api.checkHealth();
+    if (ok) {
+      _serverOk();
+      final r = await flushNow();
+      await refreshUnread();
+      tick++;
+      notifyListeners();
+      if (r.rejected > 0) return '${r.rejected} update(s) were rejected - open Sync status';
+      return pending > 0 ? '$pending update(s) still waiting' : 'Everything is synced';
+    }
+    serverFailures++;
+    online = false;
+    notifyListeners();
+    return connStateExplain(connState);
+  }
 
   Future<void> init() async {
     serverUrl = settings.serverUrl;
@@ -57,6 +94,7 @@ class AppState extends ChangeNotifier {
     if (serverUrl != null && await tokens.readAccess() != null) {
       try {
         await _loadMe();
+        _serverOk();
         _startSession();
       } on NetworkException {
         // Offline cold start: open with the last known profile so workers can keep recording production.
@@ -100,7 +138,7 @@ class AppState extends ChangeNotifier {
     await api.login(username.trim(), password, device: settings.deviceName);
     await settings.setLastUsername(username.trim());
     await _loadMe();
-    online = true;
+    _serverOk();
     _startSession();
     notifyListeners();
   }
@@ -133,7 +171,7 @@ class AppState extends ChangeNotifier {
   Future<void> _onEvent(Map<String, dynamic> e) async {
     switch (e['event']) {
       case 'connected':
-        online = true;
+        _serverOk();
         await flushNow();
         await refreshUnread();
         tick++;
@@ -153,9 +191,15 @@ class AppState extends ChangeNotifier {
 
   Future<void> _beat() async {
     if (user == null) return;
-    final ok = await api.checkHealth();
+    deviceNet = await _net.hasNetwork();
+    final ok = deviceNet && await api.checkHealth();
     final changed = ok != online;
-    online = ok;
+    if (ok) {
+      _serverOk();
+    } else {
+      online = false;
+      serverFailures++;
+    }
     if (ok && (pending > 0 || changed)) {
       await flushNow();
       if (changed) {
@@ -163,14 +207,15 @@ class AppState extends ChangeNotifier {
         tick++;
       }
     }
-    if (changed) notifyListeners();
+    if (changed || !ok) notifyListeners();
   }
 
   void markOffline() {
+    serverFailures++;
     if (online) {
       online = false;
-      notifyListeners();
     }
+    notifyListeners();
   }
 
   Future<FlushResult> flushNow() async {
@@ -212,7 +257,7 @@ class AppState extends ChangeNotifier {
       tasks = mapList(raw, TaskItem.fromJson);
       await store.putCache('tasks', jsonEncode(tasks.map((t) => t.toJson()).toList()));
       if (!online) {
-        online = true;
+        _serverOk();
         notifyListeners();
       }
     } on NetworkException {

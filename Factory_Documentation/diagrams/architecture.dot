@@ -1,7 +1,7 @@
 digraph ARCH {
   rankdir=LR; fontname="Helvetica"; node [fontname="Helvetica" fontsize=11 shape=box style="rounded,filled" fillcolor="#eceff1"];
   subgraph cluster_phones { label="Mobile devices (Flutter / Android)"; style=dashed;
-    owner [label="Owner dashboard"]; admin [label="Administrator app"]; worker [label="Worker app\n(offline queue + SQLite)"]; }
+    owner [label="Owner dashboard"]; admin [label="Administrator app"]; employee [label="Employee app\n(offline queue + SQLite)"]; }
   vpn [label="Wi-Fi LAN  /  WireGuard VPN\n(no public PostgreSQL)" shape=ellipse fillcolor="#fff8e1"];
   subgraph cluster_pc { label="Factory computer (single source of truth)"; style=dashed;
     api [label="FastAPI\nREST + WebSocket" fillcolor="#e3f2fd"];
@@ -9,8 +9,8 @@ digraph ARCH {
     db [label="PostgreSQL\n(localhost only)" shape=cylinder fillcolor="#fce4ec"];
     files [label="File storage\ndrawings / attachments" shape=folder];
     bk [label="Backup\nnightly zip (db + files)" shape=note]; }
-  owner -> vpn; admin -> vpn; worker -> vpn;
+  owner -> vpn; admin -> vpn; employee -> vpn;
   vpn -> api [label="HTTPS / WSS"];
   api -> rules -> db; api -> files; db -> bk [style=dashed]; files -> bk [style=dashed];
-  api -> worker [label="realtime events\n(after DB commit)" style=dashed constraint=false];
+  api -> employee [label="realtime events\n(after DB commit)" style=dashed constraint=false];
 }

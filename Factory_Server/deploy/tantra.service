@@ -6,7 +6,7 @@ Wants=postgresql.service
 [Service]
 User=__USER__
 WorkingDirectory=__DIR__
-ExecStart=__DIR__/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port __PORT__ --proxy-headers
+ExecStart=__PY__ -m uvicorn app.main:app --host 0.0.0.0 --port __PORT__ --proxy-headers
 Restart=always
 RestartSec=3
 NoNewPrivileges=true

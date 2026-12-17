@@ -38,12 +38,18 @@ def _avg_unit_weight(item: InventoryItem) -> Decimal:
     return sheet_weight_kg(item)
 
 
-_KINDS = {"add", "remove", "reserve", "release", "damage", "scrap", "consume", "transfer_in", "transfer_out"}
+_KINDS = {"add", "remove", "reserve", "release", "damage", "scrap", "consume", "transfer_in", "transfer_out",
+          # v2.1 ledger vocabulary
+          "purchase", "receipt", "return", "issue", "adjust_in", "adjust_out"}
+_IN = ("add", "transfer_in", "purchase", "receipt", "return", "adjust_in")          # stock goes up
+_OUT = ("remove", "damage", "scrap", "transfer_out", "issue", "adjust_out")          # stock goes down (free stock)
 
 
 def post_transaction(db: Session, item_id: int, kind: str, qty=0, weight=None, user: User | None = None,
                      ref_type: str = "manual", ref_id: int | None = None, note: str = "",
-                     client_op_id: str | None = None, from_reservation: bool = False) -> InventoryTransaction:
+                     client_op_id: str | None = None, from_reservation: bool = False,
+                     department_id: int | None = None, order_id: int | None = None, component_id: int | None = None,
+                     employee_id: int | None = None, purpose: str = "", supplier: str = "", purchase_reference: str = "") -> InventoryTransaction:
     """Apply one stock movement atomically. `qty` is always positive; `kind` decides the sign."""
     if kind not in _KINDS:
         raise HTTPException(422, f"Unknown transaction kind '{kind}'")
@@ -60,18 +66,23 @@ def post_transaction(db: Session, item_id: int, kind: str, qty=0, weight=None, u
     if not item:
         raise HTTPException(404, "Inventory item not found")
 
-    w = q(weight) if weight is not None else q(qty * _avg_unit_weight(item)) if kind != "add" else \
+    w = q(weight) if weight is not None else q(qty * _avg_unit_weight(item)) if kind not in _IN else \
         q(qty * sheet_weight_kg(item))
     dq = dw = dr = D(0)
     available = item.quantity - item.reserved_quantity
 
-    if kind in ("add", "transfer_in"):
+    if kind in _IN:
         dq, dw = qty, w
     elif kind in ("damage", "scrap") and from_reservation:
         if qty > item.reserved_quantity:
             raise HTTPException(409, "Write-off exceeds reserved quantity")
         dq, dw, dr = -qty, -min(w, item.weight_kg), -qty
-    elif kind in ("remove", "damage", "scrap", "transfer_out"):
+    elif kind == "issue" and from_reservation:
+        if qty > item.reserved_quantity:
+            raise HTTPException(409, "Issue exceeds reserved quantity")
+        dr = -qty
+        dq, dw = -qty, -min(w, item.weight_kg)
+    elif kind in _OUT:
         if qty > available:
             raise HTTPException(409, f"Insufficient available stock: need {qty}, available {available}")
         dq, dw = -qty, -min(w, item.weight_kg)
@@ -83,7 +94,7 @@ def post_transaction(db: Session, item_id: int, kind: str, qty=0, weight=None, u
         if qty > item.reserved_quantity:
             raise HTTPException(409, f"Cannot release {qty}: only {item.reserved_quantity} reserved")
         dr = -qty
-    elif kind == "consume":
+    elif kind in ("consume", "issue"):
         # Consumption may draw from this order's reservation (from_reservation) or from free stock.
         if from_reservation:
             if qty > item.reserved_quantity:
@@ -100,7 +111,8 @@ def post_transaction(db: Session, item_id: int, kind: str, qty=0, weight=None, u
         item_id=item.id, kind=kind, qty_delta=dq, weight_delta_kg=dw, reserved_delta=dr,
         qty_after=item.quantity, weight_after_kg=item.weight_kg, reserved_after=item.reserved_quantity,
         user_id=user.id if user else None, reference_type=ref_type, reference_id=ref_id, note=note,
-        client_op_id=client_op_id)
+        client_op_id=client_op_id, department_id=department_id, order_id=order_id, component_id=component_id, employee_id=employee_id,
+        purpose=purpose, supplier=supplier, purchase_reference=purchase_reference)
     db.add(tx)
     try:
         db.flush()

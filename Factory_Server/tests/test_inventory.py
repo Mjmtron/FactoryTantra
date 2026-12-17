@@ -81,11 +81,10 @@ def test_quantity_cannot_be_patched_directly(client, H, sheet):
     assert D(str(cur["quantity"])) == 10 and D(str(cur["min_stock"])) == 1  # min_stock changed, quantity ignored
 
 
-def test_worker_and_supervisor_cannot_change_stock(client, H, sheet):
-    assert op(client, H, sheet, "add", 5, who="worker").status_code == 403
-    assert op(client, H, sheet, "add", 5, who="supervisor").status_code == 403
-    assert client.get("/inventory", headers=H["supervisor"]).status_code == 200  # read is allowed
-    assert client.get("/inventory", headers=H["worker"]).status_code == 403
+def test_employee_cannot_change_stock(client, H, sheet):
+    assert op(client, H, sheet, "add", 5, who="employee").status_code == 403
+    assert client.get("/inventory", headers=H["admin"]).status_code == 200  # admin may read
+    assert client.get("/inventory", headers=H["employee"]).status_code == 403
 
 
 def test_ledger_rows_cannot_be_tampered_with_at_database_level(client, H, sheet):

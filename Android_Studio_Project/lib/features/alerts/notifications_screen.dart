@@ -28,7 +28,10 @@ IconData _icon(String kind) {
     case 'delivery_changed':
       return Icons.alarm;
     case 'achievement':
+    case 'bonus_xp':
       return Icons.emoji_events;
+    case 'tasks_released':
+      return Icons.assignment_return;
     default:
       return Icons.chat_bubble_outline;
   }
@@ -41,7 +44,7 @@ class NotificationsScreen extends StatelessWidget {
     final app = context.read<AppState>();
     final title = TextEditingController();
     final body = TextEditingController();
-    String target = 'worker';
+    String target = 'employee';
     String kind = 'message';
     final ok = await showDialog<bool>(
       context: context,
@@ -56,11 +59,10 @@ class NotificationsScreen extends StatelessWidget {
                   initialValue: target,
                   decoration: const InputDecoration(labelText: 'To'),
                   items: const [
-                    DropdownMenuItem(value: 'worker', child: Text('All workers')),
-                    DropdownMenuItem(value: 'supervisor', child: Text('All supervisors')),
+                    DropdownMenuItem(value: 'employee', child: Text('All employees')),
                     DropdownMenuItem(value: 'admin', child: Text('All administrators')),
                   ],
-                  onChanged: (v) => set(() => target = v ?? 'worker'),
+                  onChanged: (v) => set(() => target = v ?? 'employee'),
                 ),
                 const SizedBox(height: 8),
                 SegmentedButton<String>(

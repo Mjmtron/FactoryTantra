@@ -22,9 +22,11 @@ if (-not $psql) { $c = Get-ChildItem "C:\Program Files\PostgreSQL\*\bin\psql.exe
                   if ($c) { $psql = $c.FullName; $env:Path += ";" + (Split-Path $c.FullName) } else { throw "PostgreSQL (psql) not found." } } else { $psql = $psql.Source }
 
 Say "Python environment"
-if (-not (Test-Path .venv)) { python -m venv .venv }
-.\.venv\Scripts\python -m pip install --quiet --upgrade pip
-.\.venv\Scripts\python -m pip install --quiet -r requirements.txt
+# A virtual environment is optional: if it cannot be created the system Python is used.
+$py = "python"
+if (Test-Path .venv\Scripts\python.exe) { $py = ".\.venv\Scripts\python" } else { python -m venv .venv 2>$null; if (Test-Path .venv\Scripts\python.exe) { $py = ".\.venv\Scripts\python" } }
+& $py -m pip install --quiet --upgrade pip
+& $py -m pip install --quiet -r requirements.txt
 
 Say "Configuration (.env)"
 if (-not (Test-Path .env)) {
@@ -41,20 +43,20 @@ $exists = & $psql -U postgres -h localhost -tAc "SELECT 1 FROM pg_database WHERE
 if (-not $exists) { & $psql -U postgres -h localhost -c "CREATE DATABASE $DbName OWNER $DbUser" }
 
 Say "Database migrations"
-.\.venv\Scripts\alembic upgrade head
+& $py -m alembic upgrade head
 
 Say "Owner account (you will be prompted for a password)"
-.\.venv\Scripts\python -m scripts.create_owner --username $OwnerUser --full-name $OwnerName
+& $py -m scripts.create_owner --username $OwnerUser --full-name $OwnerName
 
 if ($Service) {
   Say "Auto-start at boot + nightly backup"
   $dir = (Get-Location).Path
-  $act = New-ScheduledTaskAction -Execute "$dir\.venv\Scripts\uvicorn.exe" -Argument "app.main:app --host 0.0.0.0 --port $Port --proxy-headers" -WorkingDirectory $dir
+  $act = New-ScheduledTaskAction -Execute (Get-Command $py).Source -Argument "-m uvicorn app.main:app --host 0.0.0.0 --port $Port --proxy-headers" -WorkingDirectory $dir
   $trg = New-ScheduledTaskTrigger -AtStartup
   $set = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero)
   Register-ScheduledTask -TaskName "FactoryTantraServer" -Action $act -Trigger $trg -Settings $set -User "SYSTEM" -RunLevel Highest -Force | Out-Null
   Start-ScheduledTask -TaskName "FactoryTantraServer"
-  $bAct = New-ScheduledTaskAction -Execute "$dir\.venv\Scripts\python.exe" -Argument "-m scripts.backup" -WorkingDirectory $dir
+  $bAct = New-ScheduledTaskAction -Execute (Get-Command $py).Source -Argument "-m scripts.backup" -WorkingDirectory $dir
   Register-ScheduledTask -TaskName "FactoryTantraBackup" -Action $bAct -Trigger (New-ScheduledTaskTrigger -Daily -At 2am) -User "SYSTEM" -RunLevel Highest -Force | Out-Null
 }
 Say "Done. Start: .\scripts\start.ps1   Health: .\scripts\health.ps1   Docs: http://<this-pc-ip>:$Port/docs"

@@ -14,8 +14,8 @@ from app.core.db import Base
 import app.models  # noqa: F401
 from app.main import app
 
-ROUTERS = ["auth", "users", "catalog", "inventory", "orders", "production", "notifications", "dashboard",
-           "files", "imports", "reports"]
+ROUTERS = ["auth", "users", "catalog", "inventory", "sheets", "orders", "production", "employees", "excel", "templates",
+           "insights", "notifications", "dashboard", "files", "imports", "reports", "jobtitles"]
 
 
 def _perms(route) -> list[str]:
@@ -57,7 +57,7 @@ def er_dot() -> str:
 ARCH_DOT = r'''digraph ARCH {
   rankdir=LR; fontname="Helvetica"; node [fontname="Helvetica" fontsize=11 shape=box style="rounded,filled" fillcolor="#eceff1"];
   subgraph cluster_phones { label="Mobile devices (Flutter / Android)"; style=dashed;
-    owner [label="Owner dashboard"]; admin [label="Administrator app"]; worker [label="Worker app\n(offline queue + SQLite)"]; }
+    owner [label="Owner dashboard"]; admin [label="Administrator app"]; employee [label="Employee app\n(offline queue + SQLite)"]; }
   vpn [label="Wi-Fi LAN  /  WireGuard VPN\n(no public PostgreSQL)" shape=ellipse fillcolor="#fff8e1"];
   subgraph cluster_pc { label="Factory computer (single source of truth)"; style=dashed;
     api [label="FastAPI\nREST + WebSocket" fillcolor="#e3f2fd"];
@@ -65,10 +65,10 @@ ARCH_DOT = r'''digraph ARCH {
     db [label="PostgreSQL\n(localhost only)" shape=cylinder fillcolor="#fce4ec"];
     files [label="File storage\ndrawings / attachments" shape=folder];
     bk [label="Backup\nnightly zip (db + files)" shape=note]; }
-  owner -> vpn; admin -> vpn; worker -> vpn;
+  owner -> vpn; admin -> vpn; employee -> vpn;
   vpn -> api [label="HTTPS / WSS"];
   api -> rules -> db; api -> files; db -> bk [style=dashed]; files -> bk [style=dashed];
-  api -> worker [label="realtime events\n(after DB commit)" style=dashed constraint=false];
+  api -> employee [label="realtime events\n(after DB commit)" style=dashed constraint=false];
 }'''
 
 
@@ -120,9 +120,11 @@ def api_md() -> str:
     route_info = {}
     for m in ROUTERS:
         mod = importlib.import_module(f"app.api.{m}")
-        for r in mod.router.routes:
-            for meth in getattr(r, "methods", []) or []:
-                route_info[(r.path, meth.lower())] = (m, _perms(r), _is_auth(r))
+        from fastapi import APIRouter
+        for rt in [v for v in vars(mod).values() if isinstance(v, APIRouter)]:  # a module may hold several routers
+            for r in rt.routes:
+                for meth in getattr(r, "methods", []) or []:
+                    route_info[(r.path, meth.lower())] = (m, _perms(r), _is_auth(r))
     groups: dict[str, list] = {}
     for path, ops in sorted(oas["paths"].items()):
         for meth, op in ops.items():

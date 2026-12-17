@@ -8,6 +8,7 @@ class AppUser {
     required this.role,
     required this.permissions,
     this.department,
+    this.jobTitle,
     this.workstation = '',
     this.xp = 0,
     this.level = 1,
@@ -20,6 +21,7 @@ class AppUser {
   final String role;
   final Set<String> permissions;
   final String? department;
+  final String? jobTitle;
   final String workstation;
   final int xp;
   final int level;
@@ -34,6 +36,7 @@ class AppUser {
     role: asStr(j['role']),
     permissions: (j['permissions'] is List) ? (j['permissions'] as List).map((e) => e.toString()).toSet() : <String>{},
     department: j['department']?.toString(),
+    jobTitle: j['job_title']?.toString(),
     workstation: asStr(j['workstation']),
     xp: asInt(j['xp']),
     level: asInt(j['level'], 1),
@@ -62,7 +65,11 @@ class TaskItem {
     this.blockedReason = '',
     this.assignedUserId,
     this.componentId = 0,
+    this.processId = 0,
     this.pendingSync = false,
+    this.requiresMachine = false,
+    this.machineRequired = false,
+    this.machineId,
   });
 
   final int id;
@@ -83,7 +90,11 @@ class TaskItem {
   final String blockedReason;
   final int? assignedUserId;
   final int componentId;
+  final int processId; // which manufacturing stage (used to look up eligible employees)
   final bool pendingSync; // true when local edits are queued and not yet confirmed by the server
+  final bool requiresMachine; // the stage normally uses a machine
+  final bool machineRequired; // the owner switched on "production entries must name the machine" for this stage
+  final int? machineId;
 
   double get progress => effectiveRequired == 0 ? 1.0 : (completedQty / effectiveRequired).clamp(0.0, 1.0);
   bool get isDone => status == 'completed';
@@ -108,7 +119,11 @@ class TaskItem {
     blockedReason: blockedReason,
     assignedUserId: assignedUserId,
     componentId: componentId,
+    processId: processId,
     pendingSync: pendingSync ?? this.pendingSync,
+    requiresMachine: requiresMachine,
+    machineRequired: machineRequired,
+    machineId: machineId,
   );
 
   factory TaskItem.fromJson(Map<String, dynamic> j) => TaskItem(
@@ -130,6 +145,10 @@ class TaskItem {
     blockedReason: asStr(j['blocked_reason']),
     assignedUserId: j['assigned_user_id'] == null ? null : asInt(j['assigned_user_id']),
     componentId: asInt(j['component_id']),
+    processId: asInt(j['process_id']),
+    requiresMachine: asBool(j['requires_machine']),
+    machineRequired: asBool(j['machine_required']),
+    machineId: j['machine_id'] == null ? null : asInt(j['machine_id']),
   );
 
   Map<String, dynamic> toJson() => {
@@ -151,6 +170,10 @@ class TaskItem {
     'blocked_reason': blockedReason,
     'assigned_user_id': assignedUserId,
     'component_id': componentId,
+    'process_id': processId,
+    'requires_machine': requiresMachine,
+    'machine_required': machineRequired,
+    'machine_id': machineId,
   };
 }
 

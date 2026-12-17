@@ -1,3 +1,5 @@
+import 'excel_sync_screen.dart';
+import 'order_structure_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -159,6 +161,21 @@ class OrderDetailScreen extends StatelessWidget {
           appBar: AppBar(
             title: Text('Order ${o['order_number']}'),
             actions: [
+              IconButton(
+                tooltip: 'Structure and progress',
+                icon: const Icon(Icons.account_tree_outlined),
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => OrderStructureScreen(orderId: orderId, orderNumber: asStr(o['order_number'])),
+                )),
+              ),
+              if (app.can('orders.import'))
+                IconButton(
+                  tooltip: 'Revise from Excel',
+                  icon: const Icon(Icons.sync_alt),
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => ExcelSyncScreen(orderId: orderId, orderNumber: asStr(o['order_number'])),
+                  )),
+                ),
               if (app.can('orders.write'))
                 IconButton(
                   tooltip: 'Change delivery date',

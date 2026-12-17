@@ -22,22 +22,22 @@ def design_some(client, H, F, n=4):
 
 # ------------------------------------------------------------------ notifications
 def test_messages_read_state_and_permissions(client, H, users):
-    r = client.post("/notifications/send", headers=H["owner"], json={"title": "Status?", "role": "worker", "kind": "update_request"})
+    r = client.post("/notifications/send", headers=H["owner"], json={"title": "Status?", "role": "employee", "kind": "update_request"})
     assert r.status_code == 200 and r.json()["recipients"] == 1
-    n = client.get("/notifications", headers=H["worker"]).json()
+    n = client.get("/notifications", headers=H["employee"]).json()
     assert n[0]["kind"] == "update_request" and n[0]["is_read"] is False
-    assert client.post(f"/notifications/{n[0]['id']}/read", headers=H["worker"]).status_code == 204
-    assert client.get("/notifications?unread_only=true", headers=H["worker"]).json() == []
-    assert client.post("/notifications/send", headers=H["worker"], json={"title": "x", "role": "admin"}).status_code == 403
+    assert client.post(f"/notifications/{n[0]['id']}/read", headers=H["employee"]).status_code == 204
+    assert client.get("/notifications?unread_only=true", headers=H["employee"]).json() == []
+    assert client.post("/notifications/send", headers=H["employee"], json={"title": "x", "role": "admin"}).status_code == 403
     assert client.post(f"/notifications/{n[0]['id']}/read", headers=H["admin"]).status_code == 404  # not theirs
     assert client.post("/notifications/send", headers=H["owner"], json={"title": "x"}).status_code == 422
 
 
 def test_missed_notifications_sync_after_reconnect(client, H, users):
-    client.post("/notifications/send", headers=H["owner"], json={"title": "one", "user_ids": [users["worker"].id]})
-    last = client.get("/sync/notifications", headers=H["worker"]).json()[-1]["id"]
-    client.post("/notifications/send", headers=H["owner"], json={"title": "two", "user_ids": [users["worker"].id]})
-    missed = client.get(f"/sync/notifications?since_id={last}", headers=H["worker"]).json()
+    client.post("/notifications/send", headers=H["owner"], json={"title": "one", "user_ids": [users["employee"].id]})
+    last = client.get("/sync/notifications", headers=H["employee"]).json()[-1]["id"]
+    client.post("/notifications/send", headers=H["owner"], json={"title": "two", "user_ids": [users["employee"].id]})
+    missed = client.get(f"/sync/notifications?since_id={last}", headers=H["employee"]).json()
     assert [m["title"] for m in missed] == ["two"]
 
 
@@ -113,8 +113,8 @@ def test_websocket_broadcasts_after_commit_and_filters_by_permission(client, H, 
 
 def test_websocket_deactivated_user_cannot_connect(client, H, users):
     from starlette.websockets import WebSocketDisconnect
-    tok = token_of(H["worker"])
-    client.post(f"/users/{users['worker'].id}/deactivate", headers=H["owner"])
+    tok = token_of(H["employee"])
+    client.post(f"/users/{users['employee'].id}/deactivate", headers=H["owner"])
     with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect(f"/ws?token={tok}") as ws:
             ws.receive_text()
@@ -127,7 +127,7 @@ def test_owner_dashboard_numbers(client, H, F):
     assert d["active_orders"] == 1 and d["total_components"] == 2
     assert d["components_in_production"] == 1 and d["pending_components"] == 1 and d["completed_components"] == 0
     assert d["employee_activity_today"][0]["completed"] == 4
-    assert client.get("/dashboard/owner", headers=H["worker"]).status_code == 403
+    assert client.get("/dashboard/owner", headers=H["employee"]).status_code == 403
     by = {k: client.get(f"/dashboard/progress?by={k}", headers=H["owner"]).json()
           for k in ("order", "company", "suborder", "component", "employee", "stage")}
     assert by["order"][0]["label"] == "1001" and by["company"][0]["label"] == "Company X"
@@ -147,9 +147,9 @@ def test_my_stats_and_leaderboard(client, H, F):
     s = client.get("/me/stats", headers=wh).json()
     assert s["today_completed"] == 4 and s["tasks"]["current"] == 1 and s["xp"] > 0 and s["streak_days"] == 1
     assert any(a["code"] == "first_task" for a in s["achievements"])
-    lb = client.get("/leaderboard?period=week", headers=H["worker"]).json()
+    lb = client.get("/leaderboard?period=week", headers=H["employee"]).json()
     assert lb[0]["name"] == "Dave" and lb[0]["rank"] == 1
-    assert client.get("/leaderboard?period=bogus", headers=H["worker"]).status_code == 422
+    assert client.get("/leaderboard?period=bogus", headers=H["employee"]).status_code == 422
 
 
 # ------------------------------------------------------------------ reports
@@ -171,7 +171,7 @@ def test_report_content_and_filters(client, H, F):
     assert rows[0][1] == "Designing" and rows[0][2] == 4
     other = client.post("/companies", headers=H["owner"], json={"name": "Other Co"}).json()
     assert client.get(f"/reports/daily?company_id={other['id']}", headers=H["owner"]).json()["rows"] == []
-    assert client.get("/reports/daily", headers=H["worker"]).status_code == 403
+    assert client.get("/reports/daily", headers=H["employee"]).status_code == 403
     assert client.get("/reports/nope", headers=H["owner"]).status_code == 404
 
 
@@ -228,7 +228,7 @@ def test_import_dry_run_duplicates_missing_columns_csv_and_permissions(client, H
     csv = b"order_number,company,suborder_number,component_name,quantity\n5001,New Co,5001-A,Pin,3\n"
     assert post_import(client, H["admin"], csv, "x.csv").status_code == 422               # unknown company
     assert post_import(client, H["admin"], csv, "x.csv", create_missing_companies="true").status_code == 200
-    assert post_import(client, H["worker"], good).status_code == 403
+    assert post_import(client, H["employee"], good).status_code == 403
     assert post_import(client, H["admin"], b"MZ", "evil.exe").status_code == 415
     t = client.get("/import/template", headers=H["admin"])
     assert t.content[:2] == b"PK"
@@ -248,11 +248,11 @@ def test_file_upload_validation_and_download(client, H, F):
     assert up(client, H["admin"], "component", cid, "fake.pdf", b"not a pdf").status_code == 415
     assert up(client, H["admin"], "component", cid, "empty.txt", b"").status_code == 422
     assert up(client, H["admin"], "bogus", cid, "a.txt", b"hi").status_code == 422
-    assert up(client, H["worker"], "component", cid, "a.txt", b"hi").status_code == 403
-    d = client.get(f"/attachments/{ok.json()['id']}/download", headers=H["worker"])
+    assert up(client, H["employee"], "component", cid, "a.txt", b"hi").status_code == 403
+    d = client.get(f"/attachments/{ok.json()['id']}/download", headers=H["employee"])
     assert d.status_code == 200 and d.content == b"%PDF-1.4 fake"
     assert client.get(f"/attachments/{ok.json()['id']}/download").status_code == 401
-    assert client.get(f"/attachments?owner_type=component&owner_id={cid}", headers=H["worker"]).json()[0]["filename"] == "drawing.pdf"
+    assert client.get(f"/attachments?owner_type=component&owner_id={cid}", headers=H["employee"]).json()[0]["filename"] == "drawing.pdf"
     assert client.delete(f"/attachments/{ok.json()['id']}", headers=H["admin"]).status_code == 204
     assert client.get(f"/attachments/{ok.json()['id']}/download", headers=H["admin"]).status_code == 404
 

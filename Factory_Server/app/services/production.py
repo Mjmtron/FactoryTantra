@@ -17,6 +17,7 @@ from app.models import (Achievement, Component, ComponentProcess, DepartmentProc
                         ProductionLog, Suborder, User, UserAchievement, MaterialReservation)
 from app.services import inventory as inv
 from app.services.audit import audit
+from app.services.settings import require_machine_enabled
 from app.services.events import emit
 from app.services.notify import notify_permission, notify_users
 from app.services.workflow import dependency_state, enabled_steps
@@ -84,7 +85,8 @@ def recompute_component(db: Session, comp: Component):
 
 
 def recompute_order_status(db: Session, order: Order):
-    comps = db.scalars(select(Component).join(Suborder).where(Suborder.order_id == order.id)).unique().all()
+    comps = db.scalars(select(Component).join(Suborder).where(Suborder.order_id == order.id,
+                                                              Component.lifecycle != "cancelled")).unique().all()
     if order.status == "cancelled" or not comps:
         return
     all_done = all(c.completed_qty >= c.required_qty - c.written_off_qty for c in comps)
@@ -98,6 +100,31 @@ def recompute_order_status(db: Session, order: Order):
 
 
 # --------------------------------------------------------------------------- assignment & lifecycle
+def assign_unchecked(db: Session, step: ComponentProcess, assignee_id: int | None, machine_id: int | None, user: User,
+                     auto: bool = False) -> ComponentProcess:
+    """The assignment itself, without permission checks (callers decide who may do it)."""
+    changed = step.assigned_user_id != assignee_id
+    previous = step.assigned_user_id
+    step.assigned_user_id = assignee_id
+    if machine_id is not None:
+        step.machine_id = machine_id
+    if assignee_id and step.status == "not_started":
+        step.status = "assigned"
+    if assignee_id is None and step.status == "assigned" and not step.started_at:
+        step.status = "not_started"
+    audit(db, user, "task.auto_assign" if auto else "task.assign", "component_process", step.id,
+          {"assignee": assignee_id, "previous": previous, "machine": machine_id})
+    if changed and previous and previous != assignee_id:
+        notify_users(db, [previous], "task_unassigned", "Task reassigned",
+                     f"{step.process.name}: {step.component.name} was reassigned", {"step_id": step.id})
+    if changed and assignee_id:
+        notify_users(db, [assignee_id], "task_assigned", "New task assigned",
+                     f"{step.process.name}: {step.component.name}", {"step_id": step.id})
+    emit(db, "task.changed", {"step_id": step.id, "status": step.status}, permission="orders.read")
+    db.flush()  # persist now: callers such as create_component call db.refresh(), which would discard unflushed changes
+    return step
+
+
 def assign_step(db: Session, step_id: int, assignee_id: int | None, machine_id: int | None, user: User):
     step = get_step_locked(db, step_id)
     if not (has(user, "tasks.assign") and in_scope(db, user, step)):
@@ -108,16 +135,7 @@ def assign_step(db: Session, step_id: int, assignee_id: int | None, machine_id: 
             raise HTTPException(422, "Assignee not found or inactive")
     if machine_id is not None and not db.get(Machine, machine_id):
         raise HTTPException(422, "Machine not found")
-    changed = step.assigned_user_id != assignee_id
-    step.assigned_user_id, step.machine_id = assignee_id, machine_id
-    if assignee_id and step.status == "not_started":
-        step.status = "assigned"
-    audit(db, user, "task.assign", "component_process", step.id, {"assignee": assignee_id, "machine": machine_id})
-    if changed and assignee_id:
-        notify_users(db, [assignee_id], "task_assigned", "New task assigned",
-                     f"{step.process.name}: {step.component.name}", {"step_id": step.id})
-    emit(db, "task.changed", {"step_id": step.id, "status": step.status}, permission="orders.read")
-    return step
+    return assign_unchecked(db, step, assignee_id, machine_id, user)
 
 
 def start_step(db: Session, step_id: int, user: User):
@@ -220,6 +238,8 @@ def update_progress(db: Session, step_id: int, user: User, completed: int = 0, r
     if step.status in ("on_hold", "blocked"):
         raise HTTPException(409, f"Task is {step.status}; resume it before recording production")
     mid = machine_id or step.machine_id
+    if not mid and step.process.requires_machine and require_machine_enabled(db):
+        raise HTTPException(422, f"Select the machine used for {step.process.name}")
     if mid:
         m = db.get(Machine, mid)
         if m and m.status in ("faulty", "maintenance"):
@@ -293,6 +313,9 @@ def _consume_material(db: Session, step: ComponentProcess, user: User, good: int
     resv = db.scalars(select(MaterialReservation).where(
         MaterialReservation.component_id == step.component_id, MaterialReservation.status == "active")).all()
     units = good + bad
+    trace = dict(department_id=user.employee.department_id if user.employee else None,
+                 order_id=step.component.suborder.order_id, component_id=step.component_id,
+                 purpose=f"{step.process.name} production")
     for r in resv:
         share = inv.q(r.quantity * Decimal(units) / Decimal(step.required_qty))
         share = min(share, r.quantity - r.consumed)
@@ -303,11 +326,11 @@ def _consume_material(db: Session, step: ComponentProcess, user: User, good: int
         if good_part > 0:
             inv.post_transaction(db, r.item_id, "consume", good_part, user=user, ref_type="component_process",
                                  ref_id=step.id, note="Material consumed (good pieces)", from_reservation=True,
-                                 client_op_id=f"{op}:c{r.id}" if op else None)
+                                 client_op_id=f"{op}:c{r.id}" if op else None, **trace)
         if bad_part > 0:
             inv.post_transaction(db, r.item_id, "scrap", bad_part, user=user, ref_type="component_process",
                                  ref_id=step.id, note="Material scrapped (rejected pieces)", from_reservation=True,
-                                 client_op_id=f"{op}:s{r.id}" if op else None)
+                                 client_op_id=f"{op}:s{r.id}" if op else None, **trace)
         r.consumed += share
         if r.consumed >= r.quantity:
             r.status = "consumed"
@@ -363,3 +386,53 @@ def bulk_update(db: Session, user: User, items: list[dict], atomic: bool = True)
     if errors and atomic:
         raise HTTPException(422, {"message": "Bulk update rejected; nothing was saved", "errors": errors})
     return {"saved": len(results), "failed": len(errors), "results": results + errors}
+
+
+# --------------------------------------------------------------------------- v2.1 admin task actions
+def cancel_step(db: Session, step_id: int, user: User, reason: str) -> ComponentProcess:
+    """Cancel a task WITH a reason. Only a task with no recorded production can be cancelled (history is never erased);
+    the step is switched off exactly like a disabled step, so dependencies and roll-ups ignore it."""
+    from app.services.workflow import log_history
+    step = get_step_locked(db, step_id)
+    if not (has(user, "tasks.assign") and in_scope(db, user, step)):
+        raise HTTPException(403, "You may not cancel tasks for this process/department")
+    reason = (reason or "").strip()
+    if len(reason) < 3:
+        raise HTTPException(422, "A reason is required to cancel a task")
+    if step.status in ("completed", "cancelled"):
+        raise HTTPException(409, f"Task is already {step.status}")
+    if step.completed_qty > 0 or step.rejected_qty > 0:
+        raise HTTPException(409, "This task already has production recorded and cannot be cancelled")
+    previous = step.assigned_user_id
+    step.status, step.is_enabled, step.cancel_reason = "cancelled", False, reason
+    log_history(db, step.component, user, "cancelled", {"process": step.process.name, "reason": reason})
+    audit(db, user, "task.cancel", "component_process", step.id, {"reason": reason, "assignee": previous})
+    if previous:
+        notify_users(db, [previous], "task_cancelled", "Task cancelled", f"{step.process.name}: {step.component.name} - {reason}",
+                     {"step_id": step.id})
+    emit(db, "task.changed", {"step_id": step.id, "status": step.status}, permission="orders.read")
+    db.flush()
+    return step
+
+
+def reschedule_step(db: Session, step_id: int, user: User, priority: int | None, delivery_date, set_date: bool) -> ComponentProcess:
+    """Change priority / deadline of the task's component (they live on the component, so all its tasks follow)."""
+    step = get_step_locked(db, step_id)
+    if not (has(user, "tasks.assign") and in_scope(db, user, step)):
+        raise HTTPException(403, "You may not change tasks for this process/department")
+    c = step.component
+    old = {"priority": c.priority, "delivery_date": str(c.delivery_date) if c.delivery_date else None}
+    if priority is not None:
+        c.priority = priority
+    if set_date:
+        c.delivery_date = delivery_date
+    new = {"priority": c.priority, "delivery_date": str(c.delivery_date) if c.delivery_date else None}
+    if new != old:
+        audit(db, user, "task.reschedule", "component_process", step.id, {"old": old, "new": new, "component_id": c.id})
+        if step.assigned_user_id:
+            notify_users(db, [step.assigned_user_id], "task_rescheduled", "Task updated",
+                         f"{step.process.name}: {c.name} - priority {new['priority']}, due {new['delivery_date'] or 'not set'}",
+                         {"step_id": step.id})
+        emit(db, "task.changed", {"step_id": step.id, "status": step.status}, permission="orders.read")
+    db.flush()
+    return step

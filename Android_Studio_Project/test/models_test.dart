@@ -49,12 +49,26 @@ void main() {
     expect(out.pendingSync, isTrue);
   });
 
+  test('TaskItem and AppUser carry the new job title / stage fields', () {
+    final t = TaskItem.fromJson({...taskJson, 'process_id': 4});
+    expect(t.processId, 4);
+    final u = AppUser.fromJson({
+      'id': 1,
+      'username': 'a',
+      'full_name': 'A',
+      'role': 'employee',
+      'job_title': 'Designer',
+      'permissions': [],
+    });
+    expect(u.jobTitle, 'Designer');
+  });
+
   test('AppUser permissions', () {
     final u = AppUser.fromJson({
       'id': 1,
       'username': 'a',
       'full_name': 'A',
-      'role': 'worker',
+      'role': 'employee',
       'permissions': ['orders.read'],
     });
     expect(u.can('orders.read'), isTrue);
