@@ -61,3 +61,12 @@ production history and XP. Supervisor-specific permissions were removed everywhe
 
 ## V2.3 permissions
 `production.correct`, `production.verify`, `xp.adjust`, `skills.assess` (admin and owner), `xp.configure` (owner only). Details and meaning: guide 38. Employees never hold them: they can request corrections of their own entries and read their own XP, skills, performance and training without any extra permission.
+
+## V3.0 permissions
+| Code | Default holders | Allows |
+|---|---|---|
+| `drawings.manage` | admin, owner | register folders, scan, search the vault, confirm metadata, link drawings |
+| `storage.manage` | admin, owner | Storage Guardian dashboard, clean-up, backups verification / mirror, archiving |
+| `finance.read`, `finance.write` | **owner only** | prices, cost entries, profitability, revenue / expenses |
+Existing permissions decide the rest: `dashboard.owner` for the console analytics, `workflow.configure` for skipping steps, `audit.read` for login-failure monitoring, `system.configure` for DB maintenance and restore test.
+Workers see a part's drawing only for parts assigned to them, worked on by them, or open jobs they may claim (`tasks.claim`).

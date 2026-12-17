@@ -55,3 +55,11 @@ refused to run without `--yes`.
 
 ## V2.3
 The new tables are inside the same database dump, so the existing backup and restore scripts cover them. Take a backup **before upgrading** (guide 41). Restoring an older (V2.2) backup into a V2.3 server and running `alembic upgrade head` recreates the new tables empty and adds the XP opening balances.
+
+## V3.0 additions
+* **Every backup is verified** when it is made (zip integrity, `db.dump` + `MANIFEST.txt`, `pg_restore --list`). A failed verification stops pruning and exits with an error; older backups are kept.
+* **Second location:** set `BACKUP_SECONDARY_DIR` (another drive / share). The backup script copies each verified backup there and verifies the copy. A backup that exists only next to the database is flagged by the dashboard.
+* **Never the last valid backup:** the weekly clean-up keeps an older valid backup when none of the newest verifies.
+* **Restore test:** `POST /storage/backups/restore-test` restores into a throw-away database and checks it (the live database is untouched).
+* **Upgrade rehearsal:** `python -m scripts.upgrade_rehearsal` (guide 59).
+* Recovery steps are unchanged: `python -m scripts.restore <zip>` after stopping the server.

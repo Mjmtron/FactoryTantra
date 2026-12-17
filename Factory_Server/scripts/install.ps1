@@ -4,7 +4,7 @@
  'postgres' superuser password). Then:
    powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1 -OwnerUser owner -OwnerName "Factory Owner"
  Optional: -Service installs auto-start at boot (Task Scheduler) and a nightly backup task.
- NOTE: written to be reviewed - this script was NOT executed in the authoring environment (no Windows available).
+ NOTE: written to be reviewed. Not run on Windows by its author; V3.0.1 fixes a failure seen on a real Windows PC (existing role + kept .env). It now asks for the postgres password once, resets the tantra role's password to the one in .env when the role already exists, and stops at the first failing step.
 #>
 param(
   [Parameter(Mandatory=$true)][string]$OwnerUser,
@@ -36,17 +36,41 @@ if (-not (Test-Path .env)) {
 $url = (Select-String -Path .env -Pattern '^DATABASE_URL=(.*)$').Matches[0].Groups[1].Value
 $dbPass = ([Uri]$url.Replace('postgresql+psycopg','postgresql')).UserInfo.Split(':')[1]
 
-Say "PostgreSQL database (you will be asked for the 'postgres' superuser password)"
-$exists = & $psql -U postgres -h localhost -tAc "SELECT 1 FROM pg_roles WHERE rolname='$DbUser'"
-if (-not $exists) { & $psql -U postgres -h localhost -c "CREATE USER $DbUser WITH PASSWORD '$dbPass'" }
-$exists = & $psql -U postgres -h localhost -tAc "SELECT 1 FROM pg_database WHERE datname='$DbName'"
-if (-not $exists) { & $psql -U postgres -h localhost -c "CREATE DATABASE $DbName OWNER $DbUser" }
+Say "PostgreSQL database"
+if ($env:TANTRA_PG_PASSWORD) { $env:PGPASSWORD = $env:TANTRA_PG_PASSWORD }   # optional: non-interactive installs
+else {
+  $sec = Read-Host "Password of the PostgreSQL 'postgres' superuser (asked once)" -AsSecureString
+  $env:PGPASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec))
+}
+function Psql([string]$sql, [switch]$Query) {
+  # runs one statement as the 'postgres' superuser and STOPS the installer with a clear message if it fails
+  if ($Query) { $r = & $psql -U postgres -h localhost -tAc $sql } else { $r = & $psql -U postgres -h localhost -v ON_ERROR_STOP=1 -c $sql }
+  if ($LASTEXITCODE -ne 0) { throw "PostgreSQL refused the command (wrong 'postgres' password, or the server is not running on localhost:5432?)." }
+  return $r
+}
+try {
+  $exists = Psql "SELECT 1 FROM pg_roles WHERE rolname='$DbUser'" -Query
+  if (-not $exists) { Psql "CREATE USER $DbUser WITH PASSWORD '$dbPass'" | Out-Null }
+  else { Write-Host "Role '$DbUser' already exists - setting its password to the one in .env so both agree"; Psql "ALTER USER $DbUser WITH PASSWORD '$dbPass'" | Out-Null }
+  $exists = Psql "SELECT 1 FROM pg_database WHERE datname='$DbName'" -Query
+  if (-not $exists) { Psql "CREATE DATABASE $DbName OWNER $DbUser" | Out-Null } else { Write-Host "Database '$DbName' already exists - keeping it" }
+} finally { Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue }
 
 Say "Database migrations"
 & $py -m alembic upgrade head
+if ($LASTEXITCODE -ne 0) { throw "Database migrations failed (see the error above). The installer stopped; nothing else was changed." }
 
-Say "Owner account (you will be prompted for a password)"
-& $py -m scripts.create_owner --username $OwnerUser --full-name $OwnerName
+Say "Owner account"
+& $py -c "import sys; from scripts.create_owner import owner_exists; sys.exit(0 if owner_exists() else 1)"
+if ($LASTEXITCODE -eq 0) {
+  Write-Host "An owner account already exists - not creating another one."
+  Write-Host "  See the accounts:      $py -m scripts.list_users"
+  Write-Host "  Forgot the password:   $py -m scripts.reset_password --username <owner username>"
+} else {
+  Write-Host "(you will be prompted for the owner's password)"
+  & $py -m scripts.create_owner --username $OwnerUser --full-name $OwnerName
+  if ($LASTEXITCODE -ne 0) { throw "Creating the owner account failed (see the error above)." }
+}
 
 if ($Service) {
   Say "Auto-start at boot + nightly backup"
@@ -59,5 +83,5 @@ if ($Service) {
   $bAct = New-ScheduledTaskAction -Execute (Get-Command $py).Source -Argument "-m scripts.backup" -WorkingDirectory $dir
   Register-ScheduledTask -TaskName "FactoryTantraBackup" -Action $bAct -Trigger (New-ScheduledTaskTrigger -Daily -At 2am) -User "SYSTEM" -RunLevel Highest -Force | Out-Null
 }
-Say "Done. Start: .\scripts\start.ps1   Health: .\scripts\health.ps1   Docs: http://<this-pc-ip>:$Port/docs"
+Say "Done. Start: .\scripts\start.ps1 (or double-click start_server.bat in this folder)   Health: .\scripts\health.ps1   Docs: http://<this-pc-ip>:$Port/docs"
 Write-Host "Reminder: allow inbound TCP $Port in Windows Firewall only for your LAN/VPN, never the public internet."

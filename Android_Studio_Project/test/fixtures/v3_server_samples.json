@@ -1,0 +1,65 @@
+{
+ "workspaces": [
+  {
+   "key": "bender",
+   "label": "Bender",
+   "processes": [
+    "Bending"
+   ]
+  }
+ ],
+ "jobs": [
+  {
+   "step_id": 22,
+   "process": "Bending",
+   "status": "not_started",
+   "assigned_user_id": null,
+   "machine_id": null,
+   "component": {
+    "id": 1,
+    "name": "Bracket 1",
+    "part_number": "",
+    "drawing_number": "DWG-001",
+    "revision": "",
+    "material": "SS304",
+    "thickness_mm": 3.0,
+    "length_mm": 1000.0,
+    "width_mm": 500.0,
+    "sheet_length_mm": null,
+    "sheet_width_mm": null,
+    "instructions": ""
+   },
+   "order": {
+    "id": 1,
+    "order_number": "1001",
+    "company": "Company X",
+    "delivery_date": "2026-12-01",
+    "priority": 2
+   },
+   "qty": {
+    "required": 10,
+    "received": 0,
+    "completed": 0,
+    "rejected": 0,
+    "rework": 0,
+    "available_now": 0,
+    "pending": 10
+   },
+   "can_start": false,
+   "blocked_reason": "Waiting for: Designing, Nesting, Programming, Laser Cutting",
+   "drawing": {
+    "state": "no_drawing_linked",
+    "message": "No drawing is linked to this component yet. Ask the admin.",
+    "drawing_number": "",
+    "revision": "",
+    "pages": 0
+   }
+  }
+ ],
+ "drawing_none": {
+  "component_id": 1,
+  "state": "no_drawing_linked",
+  "message": "No drawing is linked to this component yet. Ask the admin.",
+  "history": []
+ }
+}

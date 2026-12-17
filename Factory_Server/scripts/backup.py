@@ -45,6 +45,25 @@ def make_backup(out_dir: Path | None = None, keep: int = 14) -> Path:
                     if f.is_file():
                         z.write(f, f"attachments/{f.relative_to(att)}")
             z.writestr("MANIFEST.txt", f"Factory Tantra backup\ncreated={datetime.now().isoformat()}\ndatabase={url.database}\n")
+    # v3.0: a backup only counts once it has been verified; old ones are never pruned on the strength of an unverified new one.
+    from app.services.storage_guardian import verify_backup
+    v = verify_backup(target)
+    if not v["ok"]:
+        sys.exit(f"Backup {target.name} FAILED verification ({'; '.join(v['problems'])}). Older backups were kept.")
+    sec = (os.environ.get("BACKUP_SECONDARY_DIR") or s.backup_secondary_dir or "").strip()
+    if sec and Path(sec).is_dir():
+        dst = Path(sec) / target.name
+        shutil.copy2(target, dst.with_suffix(".part"))
+        os.replace(dst.with_suffix(".part"), dst)
+        if verify_backup(dst, deep=False)["ok"]:
+            print(f"Mirrored to {sec}")
+            if keep > 0:
+                for f in sorted(Path(sec).glob("tantra_*.zip"))[:-keep]:
+                    f.unlink()
+        else:
+            print(f"WARNING: the copy in {sec} failed verification", file=sys.stderr)
+    elif sec:
+        print(f"WARNING: BACKUP_SECONDARY_DIR {sec} does not exist; the backup exists only on this drive", file=sys.stderr)
     old = sorted(out_dir.glob("tantra_*.zip"))[:-keep] if keep > 0 else []
     for f in old:
         f.unlink()

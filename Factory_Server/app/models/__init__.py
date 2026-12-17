@@ -7,3 +7,6 @@ from app.models.production import *  # noqa
 from app.models.system import *  # noqa
 from app.models.awi import *  # noqa
 from app.models.skills import *  # noqa
+from app.models.drawings import *  # noqa
+from app.models.storage import *  # noqa
+from app.models.finance import *  # noqa

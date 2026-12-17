@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import require
 from app.core.db import get_db
 from app.models import (Company, Component, ComponentProcess, Material, Order, Suborder, User, WorkflowHistory)
-from app.schemas.orders import (AddStepIn, ComponentIn, ComponentPatch, CompanyIn, CompanyPatch, DuplicateIn, EnableIn,
+from app.schemas.orders import (RequirementIn, AddStepIn, ComponentIn, ComponentPatch, CompanyIn, CompanyPatch, DuplicateIn, EnableIn,
                                 OrderIn, OrderPatch, OverrideIn, ReorderIn, ReserveIn, SuborderIn, SuborderPatch)
 from app.services import inventory as inv
 from app.services import workflow as wf
@@ -29,7 +29,8 @@ def step_out(s: ComponentProcess) -> dict:
             "written_off_qty": s.written_off_qty, "pending_qty": s.pending_qty, "status": s.status,
             "assigned_user_id": s.assigned_user_id, "machine_id": s.machine_id, "started_at": s.started_at,
             "completed_at": s.completed_at, "notes": s.notes, "can_start": dep["ok"],
-            "blocked_reason": "" if dep["ok"] else dep["reason"], "dependency_overridden": bool(s.dependency_override_by)}
+            "blocked_reason": "" if dep["ok"] else dep["reason"], "dependency_overridden": bool(s.dependency_override_by),
+            "requirement": s.requirement, "skip_reason": s.skip_reason}
 
 
 def comp_out(c: Component, steps: bool = False) -> dict:
@@ -64,7 +65,7 @@ def progress(comps: list[Component]) -> dict:
 def order_out(db: Session, o: Order, detail: bool = False) -> dict:
     comps = order_comps(db, o.id)
     out = {"id": o.id, "order_number": o.order_number, "company_id": o.company_id, "company": o.company.name,
-           "received_date": o.received_date, "expected_delivery": o.expected_delivery, "priority": o.priority,
+           "received_date": o.received_date, "expected_delivery": o.expected_delivery, "archived": o.archived_at is not None, "priority": o.priority,
            "category": o.category, "description": o.description, "status": o.status, **progress(comps)}
     if detail:
         out["suborders"] = []
@@ -114,7 +115,7 @@ def patch_company(cid: int, body: CompanyPatch, db: Session = Depends(get_db, sc
 
 # ----------------------------------------------------------------------------- orders
 @router.get("/orders")
-def list_orders(company_id: int | None = None, status: str | None = None, search: str | None = None,
+def list_orders(company_id: int | None = None, status: str | None = None, search: str | None = None, archived: str = "active",
                 limit: int = 200, offset: int = 0, db: Session = Depends(get_db, scope="function"), _=Depends(require("orders.read"))):
     q = select(Order).order_by(Order.expected_delivery.nulls_last(), Order.id.desc())
     if company_id:
@@ -123,6 +124,10 @@ def list_orders(company_id: int | None = None, status: str | None = None, search
         q = q.where(Order.status == status)
     else:
         q = q.where(Order.status != "removed")      # removed (archived) orders only show with status=removed
+    if archived == "active":                         # v3.0: archived (old completed) orders are hidden by default, never lost
+        q = q.where(Order.archived_at.is_(None))
+    elif archived == "only":
+        q = q.where(Order.archived_at.is_not(None))
     if search:
         q = q.where(Order.order_number.ilike(f"%{search}%"))
     return [order_out(db, o) for o in db.scalars(q.limit(min(limit, 500)).offset(offset)).unique()]
@@ -298,6 +303,17 @@ def enable_step(cid: int, step_id: int, body: EnableIn, db: Session = Depends(ge
                 u: User = Depends(require("workflow.configure"))):
     c = _get(db, Component, cid, "Component")
     wf.set_step_enabled(db, c, step_id, body.enabled, u)
+    recompute_component(db, c)
+    emit(db, "workflow.changed", {"component_id": c.id}, permission="orders.read")
+    return comp_out(c, steps=True)
+
+
+@router.put("/components/{cid}/workflow/steps/{step_id}/requirement")
+def set_requirement(cid: int, step_id: int, body: RequirementIn, db: Session = Depends(get_db, scope="function"),
+                    u: User = Depends(require("workflow.configure"))):
+    c = _get(db, Component, cid, "Component")
+    step = wf.set_requirement(db, c, step_id, body.requirement, body.reason, u)
+    audit(db, u, "workflow.requirement", "component_process", step.id, {"requirement": body.requirement, "reason": body.reason})
     recompute_component(db, c)
     emit(db, "workflow.changed", {"component_id": c.id}, permission="orders.read")
     return comp_out(c, steps=True)

@@ -31,6 +31,8 @@ DEFAULT_PROCESSES = [
     ("Dispatching", False, False, 1, True),
 ]
 OPTIONAL_PROCESSES = ["Bending", "Cleaning"]
+WORKSPACE_OF = {"Designing": "cad", "Nesting": "cad", "Programming": "cad", "Laser Cutting": "laser", "Bending": "bender",
+                "Buffing": "buffer", "Cleaning": "buffer", "Packaging": "packager", "Dispatching": "transporter"}
 DEFAULT_CATEGORIES = [("Sheets", True), ("Consumables", False), ("Welding Materials", False), ("Gas", False),
                       ("Hardware", False), ("Machine Accessories", False), ("Packaging Materials", False)]
 DEFAULT_ACHIEVEMENTS = [
@@ -93,10 +95,21 @@ def seed_defaults(db: Session) -> None:
         if r is not None and "skills.assess" not in {p.code for p in r.permissions}:
             r.permissions = list(r.permissions) + [perms["skills.assess"]]
         db.add(AppSetting(key="grants_v7", value="done"))
+    # v3.0: drawing-vault management goes to admin once (owner always has everything).
+    if not db.get(AppSetting, "grants_v8"):
+        r = db.scalar(select(Role).where(Role.name == "admin"))
+        if r is not None and "drawings.manage" not in {p.code for p in r.permissions}:
+            r.permissions = list(r.permissions) + [perms["drawings.manage"]]
+        db.add(AppSetting(key="grants_v8", value="done"))
+    if not db.get(AppSetting, "grants_v9"):
+        r = db.scalar(select(Role).where(Role.name == "admin"))
+        if r is not None and "storage.manage" not in {p.code for p in r.permissions}:
+            r.permissions = list(r.permissions) + [perms["storage.manage"]]
+        db.add(AppSetting(key="grants_v9", value="done"))
     if not db.scalar(select(Process).limit(1)):
         for i, (n, mach, cons, cx, fin) in enumerate(DEFAULT_PROCESSES, start=1):
             db.add(Process(name=n, default_sequence=i * 10, requires_machine=mach, consumes_material=cons,
-                           complexity=cx, is_final=fin, is_optional=n in OPTIONAL_PROCESSES,
+                           complexity=cx, is_final=fin, is_optional=n in OPTIONAL_PROCESSES, workspace=WORKSPACE_OF.get(n, ""),
                            is_default=n not in OPTIONAL_PROCESSES))
     have = {c.name for c in db.scalars(select(InventoryCategory))}
     for n, sheets in DEFAULT_CATEGORIES:

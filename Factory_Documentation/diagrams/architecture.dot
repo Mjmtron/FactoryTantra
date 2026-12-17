@@ -11,6 +11,6 @@ digraph ARCH {
     bk [label="Backup\nnightly zip (db + files)" shape=note]; }
   owner -> vpn; admin -> vpn; employee -> vpn;
   vpn -> api [label="HTTPS / WSS"];
-  api -> rules -> db; api -> files; db -> bk [style=dashed]; files -> bk [style=dashed];
+  api -> rules -> db; api -> files; api -> vault; guardian -> db [style=dashed]; guardian -> files [style=dashed]; db -> bk [style=dashed]; files -> bk [style=dashed];
   api -> employee [label="realtime events\n(after DB commit)" style=dashed constraint=false];
 }

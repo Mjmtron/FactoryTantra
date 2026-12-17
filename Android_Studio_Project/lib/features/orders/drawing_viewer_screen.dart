@@ -8,16 +8,20 @@ import '../../core/v21/v21_api.dart';
 import '../../state/app_state.dart';
 import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
+import 'vault_drawing_viewer.dart';
 
 /// Opens the drawings of a component: the newest PDF first, with a revision picker. DWG/DXF cannot be previewed.
 Future<void> openComponentDrawings(BuildContext context, int componentId) async {
   final app = context.read<AppState>();
+  // V3: the approved drawing from the Drawing Vault comes first. If none is linked, fall back to uploaded attachments.
+  if (await openVaultDrawing(context, componentId)) return;
+  if (!context.mounted) return;
   try {
     final d = await app.api.get('/components/$componentId/scan') as Map<String, dynamic>;
     final files = asMapList((d['drawing'] as Map)['files']);
     if (!context.mounted) return;
     if (files.isEmpty) {
-      toast(context, 'No drawing has been uploaded for this component');
+      await showDrawingProblem(context, 'No drawing is linked to this component yet. Ask the admin.');
       return;
     }
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => DrawingViewerScreen(files: files)));

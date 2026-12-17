@@ -297,6 +297,7 @@ def test_retention_removes_only_expired_data(client, H, users, tmp_path, monkeyp
     client.post(f"/tasks/{t}/progress", headers=eh, json={"completed": 2})
     s = get_settings()
     monkeypatch.setattr(s, "storage_dir", str(tmp_path))
+    monkeypatch.setattr(s, "retention_audit_days", 90)       # v3.0: audit pruning is opt-in (default 0 = keep the audit trail)
     (tmp_path / "attachments").mkdir()
     orphan = tmp_path / "attachments" / "orphan.pdf"
     orphan.write_text("x")
@@ -371,7 +372,7 @@ def test_retention_cleans_excel_imports_and_sessions(client, H, users, tmp_path,
 def test_retention_api_is_owner_only(client, H):
     assert client.get("/system/retention", headers=H["admin"]).status_code == 403
     j = client.get("/system/retention", headers=H["owner"]).json()
-    assert j["policy"]["audit_days"] == 90 and j["last_run"] is None and j["next_due"] is True and j["database_bytes"] > 0
+    assert j["policy"]["audit_days"] == 0 and j["last_run"] is None and j["next_due"] is True and j["database_bytes"] > 0
     assert client.post("/system/retention/run", headers=H["employee"]).status_code == 403
     assert client.post("/system/retention/run", headers=H["owner"], params={"dry_run": True}).json()["dry_run"] is True
     r = client.post("/system/retention/run", headers=H["owner"]).json()

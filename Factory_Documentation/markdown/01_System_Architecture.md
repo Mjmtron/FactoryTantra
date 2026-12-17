@@ -38,3 +38,8 @@ Spec term -> database: **Order** = `orders`; **Product** = `suborders`; **Sub-pr
 
 ## V2.3
 The XP ledger, corrections, skills, performance and intelligence modules were added inside the same server and database. See guide 34 for the architecture and data flow of the new modules.
+
+## V3.0 additions
+New server modules: `services/drawings.py` + `api/drawings.py` (Drawing Vault), `services/workspaces.py` + `api/workspaces.py` (role workspaces),
+`services/storage_guardian.py` + `api/storage.py`, `services/owner_analytics.py` + `api/owner.py`, `web/owner/` (console). See guide 42 and
+`diagrams/architecture.png`, `diagrams/v3_workflow.png`.

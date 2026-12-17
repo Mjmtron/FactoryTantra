@@ -14,6 +14,7 @@ import '../team/team_screen.dart';
 import '../worker/bulk_update_screen.dart';
 import '../worker/task_board_screen.dart';
 import '../worker/worker_home_screen.dart';
+import '../workspace/workspace_home_screen.dart';
 
 class _Tab {
   const _Tab(this.label, this.icon, this.builder);
@@ -37,6 +38,9 @@ class _HomeShellState extends State<HomeShell> {
     final owner = s.can('dashboard.owner');
     return [
       _Tab('Home', Icons.dashboard_outlined, () => owner ? const OwnerDashboardScreen() : const WorkerHomeScreen()),
+      // V3: role workspaces (CAD / Laser / Bender / Buffer / Packager) for floor staff; managers keep the Tasks board.
+      if (!owner && !s.can('tasks.assign') && s.can('production.update_own'))
+        _Tab('Work', Icons.precision_manufacturing_outlined, () => const WorkspaceHomeScreen()),
       if (s.can('tasks.assign')) _Tab('Tasks', Icons.assignment_ind_outlined, () => const TaskBoardScreen()),
       if (s.can('tasks.claim') && !s.can('tasks.assign')) _Tab('Available', Icons.add_task, () => const AvailableTasksScreen()),
       if (!owner && s.can('production.update_own')) _Tab('Update', Icons.edit_note, () => const BulkUpdateScreen()),

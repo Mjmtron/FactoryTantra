@@ -1,5 +1,7 @@
 # Server Setup Guide (includes the Database Guide)
 
+> **V3.0:** this guide still applies. Differences for V3 (upgrade rehearsal, new settings, HTTPS option, what to run first on the Flutter project) are in guides 59 and 60.
+
 The server runs on the factory computer. It needs: **Python 3.10+**, **PostgreSQL 14+** (tested with 16), and a
 fixed address on your network. PostgreSQL is only used from the same computer - never expose it to the internet.
 

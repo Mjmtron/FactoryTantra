@@ -1,0 +1,35 @@
+# Factory Tantra - HTTPS for the factory LAN / VPN (Caddy). Copy to Caddyfile and edit the two marked lines.
+# Caddy creates its own private certificate authority ("tls internal"); install its root certificate on the owner PC once
+# (docs/03_HTTPS_Reverse_Proxy.md, section "Trusting the certificate").
+{
+	admin off
+	# Certificates/keys stay inside this folder; keep it readable by the service account only.
+	storage file_system {env.CADDY_DATA}
+}
+
+# >>> 1. the name or fixed LAN/VPN IP the owner types in the browser (must match what the certificate is issued for)
+factory.lan {
+	tls internal
+	encode zstd gzip
+
+	# >>> 2. only these networks may connect (factory LAN + VPN). Delete the block to allow any source.
+	@outside not remote_ip 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12
+	respond @outside "Forbidden" 403
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	# Everything (console + mobile API) goes to the Factory Tantra server on this machine.
+	reverse_proxy 127.0.0.1:8000 {
+		header_up X-Forwarded-Proto {scheme}
+		header_up X-Forwarded-For {remote_host}
+	}
+	log {
+		output file {env.CADDY_LOGS}/access.log {
+			roll_size 10mb
+			roll_keep 5
+		}
+	}
+}

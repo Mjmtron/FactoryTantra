@@ -37,6 +37,10 @@ ALL_PERMISSIONS = {
     "xp.adjust": "Give audited XP adjustments / bonus XP",
     "xp.configure": "Change XP weights, XP mode and complexity rules",
     "skills.assess": "Assess employee skills, record training, set shared-task contributions",
+    "finance.read": "View order profitability, revenue and cost entries (owner)",
+    "finance.write": "Enter customer prices and cost entries, void wrong entries (owner)",
+    "storage.manage": "Storage Guardian: dashboard, clean-up runs, thresholds, backups verification, archiving, DB maintenance",
+    "drawings.manage": "Manage drawing folders, scan/index PDFs, confirm metadata, link drawings to components",
 }
 
 _ALL = set(ALL_PERMISSIONS)
@@ -45,6 +49,6 @@ _ALL = set(ALL_PERMISSIONS)
 DEFAULT_ROLES = {
     # name: (rank, permissions)
     "owner": (100, _ALL),
-    "admin": (80, _ALL - {"system.configure", "audit.read", "xp.configure"}),
+    "admin": (80, _ALL - {"system.configure", "audit.read", "xp.configure", "finance.read", "finance.write"}),
     "employee": (10, {"orders.read", "production.update_own", "machines.read", "machines.report", "tasks.claim"}),
 }

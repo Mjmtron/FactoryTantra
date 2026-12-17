@@ -1,5 +1,5 @@
 from datetime import datetime, timedelta, timezone
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from slowapi import Limiter
@@ -29,6 +29,13 @@ def user_out(u: User) -> dict:
             "permissions": sorted(perms_of(u))}
 
 
+def _log_failure(db, user, username: str, ip: str, reason: str, commit: bool = True):
+    """Failed sign-ins are audited (username as typed, address, reason - never the password) for login-failure monitoring."""
+    audit(db, user, "login_failed", "user", user.id if user else "", {"username": username[:80], "ip": ip, "reason": reason})
+    if commit:
+        db.commit()
+
+
 @router.post("/login", response_model=TokenOut)
 @limiter.limit(get_settings().rate_limit_login)
 def login(request: Request, body: LoginIn, db: Session = Depends(get_db, scope="function")):
@@ -36,18 +43,24 @@ def login(request: Request, body: LoginIn, db: Session = Depends(get_db, scope="
     now = datetime.now(timezone.utc)
     # Same generic error for unknown user / bad password / deactivated, so accounts cannot be enumerated.
     bad = HTTPException(401, "Invalid username or password")
+    ip = get_remote_address(request)
     if not user:
+        _log_failure(db, None, body.username, ip, "unknown user")
         raise bad
     if user.locked_until and user.locked_until > now:
+        _log_failure(db, user, body.username, ip, "locked")
         raise HTTPException(423, "Account temporarily locked after repeated failures. Try again later.")
     if not verify_password(body.password, user.password_hash):
         user.failed_logins += 1
-        if user.failed_logins >= MAX_FAILS:
+        locked = user.failed_logins >= MAX_FAILS
+        if locked:
             user.locked_until = now + timedelta(minutes=LOCK_MINUTES)
             user.failed_logins = 0
+        _log_failure(db, user, body.username, ip, "account locked" if locked else "bad password", commit=False)
         db.commit()  # persist the counter even though we are about to raise
         raise bad
     if not user.is_active:
+        _log_failure(db, user, body.username, ip, "deactivated")
         raise bad
     user.failed_logins, user.locked_until = 0, None
     sess = UserSession(user_id=user.id, device_name=body.device_name)
@@ -106,3 +119,75 @@ def update_me(body: SelfUpdate, user: User = Depends(current_user), db: Session 
         user.employee.phone = d["phone"] or ""
     audit(db, user, "profile.update", "user", user.id, d)
     return user_out(user)
+
+
+# ---------------------------------------------------------------------------------------------- v3.0 browser (desktop owner) sessions
+WEB_COOKIE = "tantra_rt"
+
+
+def _web_headers_ok(request: Request):
+    if request.headers.get("x-tantra-web") != "1":
+        raise HTTPException(403, "Missing browser-session header")
+
+
+def _set_cookie(request: Request, response: Response, token: str):
+    secure = request.url.scheme == "https"
+    response.set_cookie(WEB_COOKIE, token, max_age=get_settings().web_session_hours * 3600, httponly=True, secure=secure,
+                        samesite="strict", path="/auth/web")
+
+
+@router.post("/web/login")
+@limiter.limit(get_settings().rate_limit_login)
+def web_login(request: Request, response: Response, body: LoginIn, db: Session = Depends(get_db, scope="function")):
+    """Browser sign-in for the desktop Owner/Admin console. The refresh token lives in an HttpOnly, SameSite=Strict cookie
+    (Secure over https); the page only ever holds a short-lived access token in memory. Staff without the owner-dashboard
+    permission cannot use the browser console."""
+    s = get_settings()
+    if s.web_require_https and request.url.scheme != "https" and request.client and request.client.host not in ("127.0.0.1", "::1"):
+        raise HTTPException(403, "The browser console requires https on this server")
+    tok = login(request, body, db)
+    data = decode_token(tok.refresh_token, "refresh")
+    user = db.get(User, int(data["sub"]))
+    if "dashboard.owner" not in perms_of(user):
+        sess = db.get(UserSession, data["sid"])
+        sess.revoked_at = datetime.now(timezone.utc)
+        audit(db, user, "web_login_denied", "user", user.id, {"reason": "role has no dashboard.owner"})
+        db.commit()
+        raise HTTPException(403, "The browser console is for the owner and administrators")
+    sess = db.get(UserSession, data["sid"])
+    sess.device_name = ("web:" + (body.device_name or "browser"))[:150]
+    _set_cookie(request, response, tok.refresh_token)
+    return {"access_token": tok.access_token, "token_type": "bearer", "expires_minutes": s.access_token_minutes,
+            "must_change_password": tok.must_change_password, "user": user_out(user)}
+
+
+@router.post("/web/refresh")
+def web_refresh(request: Request, response: Response, db: Session = Depends(get_db, scope="function")):
+    _web_headers_ok(request)
+    raw = request.cookies.get(WEB_COOKIE)
+    data = decode_token(raw, "refresh") if raw else None
+    if not data:
+        raise HTTPException(401, "Not signed in")
+    sess, user = db.get(UserSession, data["sid"]), db.get(User, int(data["sub"]))
+    if not sess or sess.revoked_at or not user or not user.is_active or not sess.device_name.startswith("web:"):
+        raise HTTPException(401, "Session ended")
+    if datetime.now(timezone.utc) - sess.created_at > timedelta(hours=get_settings().web_session_hours):
+        sess.revoked_at = datetime.now(timezone.utc)
+        db.commit()
+        raise HTTPException(401, "Session expired - sign in again")
+    return {"access_token": make_access_token(user.id, sess.id), "token_type": "bearer",
+            "expires_minutes": get_settings().access_token_minutes, "user": user_out(user)}
+
+
+@router.post("/web/logout", status_code=204)
+def web_logout(request: Request, response: Response, db: Session = Depends(get_db, scope="function")):
+    _web_headers_ok(request)
+    raw = request.cookies.get(WEB_COOKIE)
+    data = decode_token(raw, "refresh") if raw else None
+    if data:
+        sess = db.get(UserSession, data["sid"])
+        if sess and not sess.revoked_at:
+            sess.revoked_at = datetime.now(timezone.utc)
+            audit(db, db.get(User, int(data["sub"])), "web_logout", "user", data["sub"])
+    response.delete_cookie(WEB_COOKIE, path="/auth/web")
+    return None

@@ -103,3 +103,19 @@ Collect: the exact message, `storage/logs/server.log` last 50 lines, `alembic cu
 | Productivity shows n/a | Not enough timing information (first update on a task, or gap under a minute). It is not counted against anyone. |
 | Recommendation list empty | Ratings need 5+ updates or an assessment before suggestions appear. |
 | Migration 0009 / 0010 fails | Restore the backup, check the PostgreSQL user can create tables and triggers, run `alembic upgrade head` again and send the message. |
+
+## V3.0 problems
+| Symptom | Cause / fix |
+|---|---|
+| Worker sees "Drawing file is missing / not found on the server" | the PDF was moved / renamed / deleted. Restore it or re-link; run `POST /drawings/scan` |
+| "No drawing is linked" | admin links one (guide 53) |
+| "changed - not approved" | file changed on disk; link the new version (guide 55) |
+| Scan reports an error and nothing is marked missing | the folder / drive is offline - that is the safety rule |
+| Console login: "requires https" | `WEB_REQUIRE_HTTPS=true`; use the https address or set it false on a LAN |
+| Console login: "owner and administrators" | the role lacks `dashboard.owner` |
+| Console sign-in works but pages are empty | no production history yet: departments need 3 days of recorded output before predictions appear |
+| Cookie not kept over http on a phone | expected for `Secure`; use https |
+| Clean-up says "Database-row clean-up skipped: no verified backup" | make a backup (it verifies itself) |
+| Backup script: "FAILED verification" | the zip is damaged; older backups were kept; check disk space and `pg_dump` |
+| Installer: `password authentication failed for user "tantra"` during migrations | An earlier attempt left the `tantra` role (and a `.env`) with a different password. Use installer 3.0.1 (it resets the role password to the one in `.env`), or run once: `psql -U postgres -h localhost -c "ALTER USER tantra WITH PASSWORD '<the password inside DATABASE_URL in .env>'"`, then `python -m alembic upgrade head` and `python -m scripts.create_owner --username <u> --full-name <n>` |
+| Rehearsal reports a changed row count | read the table named; do not upgrade until understood |

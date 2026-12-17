@@ -80,3 +80,11 @@ The WebSocket hub and login rate-limit counters are in memory: run **one** uvico
 * **Dashboard and performance read production history only; never XP.** Keep it that way.
 * **App:** `lib/core/v23/v23_api.dart` (typed calls), `awi_rules.dart` (pure validation, mirrored on the server), screens in `lib/features/awi/`. The server owns every rule.
 * **Tests:** `pytest -q` (needs PostgreSQL; `tests/conftest.py` migrates a test database). Re-generate docs: `python -m scripts.gen_docs <dir>`.
+
+## V3.0 developer notes
+* **Where things are:** vault `app/services/drawings.py`; workflow `services/workflow.py::set_requirement`; workspaces `services/workspaces.py`; analytics `services/owner_analytics.py`; Guardian `services/storage_guardian.py`; console `app/web/owner/{index.html,lib.js,app.js,style.css}`.
+* **Console rules:** no inline script / style / handler (CSP); every dynamic value goes through `esc()`; rendering lives in `lib.js` (pure functions). `tests/console_e2e/run.mjs` runs the page in jsdom against a live server (`cd tests/console_e2e && npm install`; `pytest tests/test_console_e2e.py`).
+* **Adding a permission:** add to `PERMISSIONS`, decide the default roles, add a one-time `grants_vN` block in `services/bootstrap.py` (existing databases do not get new permissions otherwise).
+* **Migrations** must stay additive; test the round trip (`tests/test_*` do `downgrade` then `upgrade head`).
+* **Flutter:** V3 client code is `lib/core/v3` (pure Dart, tested) and `lib/features/workspace`, `lib/features/orders/vault_drawing_viewer.dart` (UI, not compiled yet).
+* **Analytics honesty:** return `None` + a `missing` / `note` when data is insufficient; never default to a made-up number.

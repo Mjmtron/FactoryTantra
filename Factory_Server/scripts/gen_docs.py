@@ -15,7 +15,8 @@ import app.models  # noqa: F401
 from app.main import app
 
 ROUTERS = ["auth", "users", "catalog", "inventory", "sheets", "orders", "production", "employees", "excel", "templates",
-           "insights", "notifications", "dashboard", "files", "imports", "reports", "jobtitles", "maintenance", "awi", "skills", "performance"]
+           "insights", "notifications", "dashboard", "files", "imports", "reports", "jobtitles", "maintenance", "awi", "skills", "performance",
+           "drawings", "workspaces", "storage", "owner"]
 
 
 def _perms(route) -> list[str]:
@@ -67,7 +68,7 @@ ARCH_DOT = r'''digraph ARCH {
     bk [label="Backup\nnightly zip (db + files)" shape=note]; }
   owner -> vpn; admin -> vpn; employee -> vpn;
   vpn -> api [label="HTTPS / WSS"];
-  api -> rules -> db; api -> files; db -> bk [style=dashed]; files -> bk [style=dashed];
+  api -> rules -> db; api -> files; api -> vault; guardian -> db [style=dashed]; guardian -> files [style=dashed]; db -> bk [style=dashed]; files -> bk [style=dashed];
   api -> employee [label="realtime events\n(after DB commit)" style=dashed constraint=false];
 }'''
 

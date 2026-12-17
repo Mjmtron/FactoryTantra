@@ -43,3 +43,12 @@
 
 ## V2.3
 New permissions are least-privilege: `xp.configure` is owner-only; employees cannot change their own XP, skills or flags. `xp_transactions` and `skill_assessments` cannot be edited or deleted even by the application (database triggers). Employee performance, skills, XP and training are visible to the employee and to holders of `reports.read` / `skills.assess` / `production.correct` only. Every XP configuration change, adjustment, assessment, correction decision, override and achievement award is written to the audit log.
+
+## V3.0 security additions
+* **Browser sessions** (`/auth/web/login`, `/refresh`, `/logout`): the refresh token is an **HttpOnly, SameSite=Strict** cookie (`Secure` over https) scoped to `/auth/web`; the page keeps only a 30-minute access token in memory; refresh and logout need the header `X-Tantra-Web: 1`; sessions end after `WEB_SESSION_HOURS` (12); staff without `dashboard.owner` are refused; `WEB_REQUIRE_HTTPS=true` refuses plain-http sign-in except on the server itself.
+* **Failed sign-ins are audited** (typed username, address, reason - never the password): `GET /owner/security/login-failures` (owner) groups them; 5 wrong passwords lock the account for 15 minutes; login is rate-limited per address (`RATE_LIMIT_LOGIN`).
+* **Headers:** `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, HSTS over https; the console page has a strict Content-Security-Policy (no inline scripts / styles, `frame-ancestors 'none'`) and `Cache-Control: no-store`.
+* **Drawings:** the phone never receives a server path; files are served by id after an access check; the resolved path must stay inside its registered folder.
+* **Owner-only finance**, CSV formula-injection guard, audit of exports, prices and costs.
+* **Network:** PostgreSQL localhost only; firewall rules and the internet-facing proxy that publishes only the console routes are in the Remote Owner Access ZIP. Audit rows are kept by default (`RETENTION_AUDIT_DAYS=0`).
+* **Not covered:** two-factor authentication, IP allow-listing inside the application (do it in the proxy / firewall), penetration testing.

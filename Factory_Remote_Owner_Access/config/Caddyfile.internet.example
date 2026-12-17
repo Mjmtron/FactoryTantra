@@ -1,0 +1,39 @@
+# Factory Tantra - OPTIONAL internet-facing HTTPS (Caddy). Read docs/04_Security_Checklist.md first.
+# Prefer the VPN. If you publish this, ONLY the owner console and the API calls it needs are reachable:
+# the mobile-app login (/auth/login), API docs and every other route answer 404 at the proxy.
+{
+	admin off
+	email owner@example.com    # >>> certificate expiry notices (Let's Encrypt)
+	storage file_system {env.CADDY_DATA}
+}
+
+# >>> your real DNS name pointing to the factory's public IP (router forwards TCP 443 and 80 to this PC)
+tantra.example.com {
+	encode zstd gzip
+
+	# Optional but recommended: allow only your own addresses (home / office). Remove if you travel.
+	# @notowner not remote_ip 203.0.113.10 198.51.100.0/24
+	# respond @notowner "Forbidden" 403
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	@console path /owner-console/* /auth/web/* /owner/* /storage/* /health
+	handle @console {
+		reverse_proxy 127.0.0.1:8000 {
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-For {remote_host}
+		}
+	}
+	handle {
+		respond "Not found" 404
+	}
+	log {
+		output file {env.CADDY_LOGS}/access.log {
+			roll_size 10mb
+			roll_keep 5
+		}
+	}
+}

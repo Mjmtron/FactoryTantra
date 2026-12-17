@@ -1,0 +1,15 @@
+digraph WF {
+  rankdir=LR; fontname="Helvetica"; node [shape=box style="rounded,filled" fontname="Helvetica" fontsize=11 fillcolor="#e3f2fd"];
+  edge [fontsize=9];
+  order [label="Customer order\n(Excel import)" fillcolor="#fff8e1"];
+  cad [label="CAD workspace\nextraction / nesting\n(optional steps)"];
+  laser [label="Laser workspace\nLaser Cutting"];
+  bend [label="Bender workspace\nBending\n(only if on the route)" fillcolor="#f3e5f5"];
+  buff [label="Buffer workspace\nBuffing / Cleaning"];
+  pack [label="Packager workspace\nPackaging"];
+  trans [label="Transporter\n(future)" style="rounded,dashed" fillcolor="#eeeeee"];
+  vault [label="Drawing Vault\nPDF linked to the part\nshown to every stage" shape=folder fillcolor="#e0f7fa"];
+  order -> cad -> laser -> bend -> buff -> pack -> trans;
+  laser -> buff [label="bending not required\n(route skips it)" style=dashed color="#7b1fa2"];
+  vault -> cad [style=dotted arrowhead=none]; vault -> laser [style=dotted arrowhead=none]; vault -> bend [style=dotted arrowhead=none]; vault -> buff [style=dotted arrowhead=none]; vault -> pack [style=dotted arrowhead=none];
+}

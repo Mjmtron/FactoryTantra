@@ -35,6 +35,8 @@ class Order(Base, TimestampMixin):
     removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     removed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     removed_reason: Mapped[str] = mapped_column(Text, default="", server_default="")
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))   # v3.0 Storage Guardian: hidden from default lists, fully searchable/recoverable
+    archived_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     previous_status: Mapped[str | None] = mapped_column(String(30))
     original_order_number: Mapped[str | None] = mapped_column(String(50))
     company: Mapped[Company] = relationship(lazy="joined")
@@ -107,6 +109,7 @@ class Process(Base, TimestampMixin):
     is_final: Mapped[bool] = mapped_column(Boolean, default=False)  # completion here counts toward component completed_qty
     complexity: Mapped[int] = mapped_column(Integer, default=1)  # used by XP formula
     config: Mapped[dict] = mapped_column(JSONB, default=dict)  # process-specific requirements
+    workspace: Mapped[str] = mapped_column(String(30), default="", server_default="")  # cad/laser/bender/buffer/packager/transporter (editable)
     std_minutes_per_piece: Mapped[Decimal] = mapped_column(Numeric(8, 2), default=Decimal("1.00"), server_default="1.00")
 
 
@@ -137,6 +140,12 @@ class ComponentProcess(Base, TimestampMixin):
     claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     cancel_reason: Mapped[str] = mapped_column(Text, default="", server_default="")
     dependency_override_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    # v3.0: why a step is not being worked. required / not_required (never needed for this part) / skipped (was needed,
+    # explicitly skipped with a reason). Neither counts as production: quantities, XP and performance only come from logs.
+    requirement: Mapped[str] = mapped_column(String(12), default="required", server_default="required")
+    skip_reason: Mapped[str] = mapped_column(Text, default="", server_default="")
+    skipped_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    skipped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     component: Mapped[Component] = relationship(back_populates="steps")
     process: Mapped[Process] = relationship(lazy="joined")
 

@@ -741,3 +741,18 @@ Indexes: `ix_assignment_overrides_component_process_id`
 
 Triggers: `xp_transactions` and `skill_assessments` refuse UPDATE and DELETE (same `forbid_mutation()` function as the other ledgers). Partial unique indexes: one open correction per production log; one active contribution per person per task.
 Migration 0009 also inserts one opening-balance XP row per employee with XP (see guide 41). Downgrade drops these tables (back up first).
+
+## V3.0 tables and columns (migrations 0011-0014)
+58 tables in total after V3 (see `diagrams/er_diagram.png`, regenerated from the code).
+| Migration | Table / column | Purpose |
+|---|---|---|
+| 0011 | `drawing_folders` | folders the admin registered (`path`, `is_active`, `last_scan_at`, `last_scan_error`) |
+| 0011 | `drawing_files` | indexed PDF: `folder_id`, `rel_path`, `sha256`, `size_bytes`, `mtime_ns`, `page_count`, `status` (active / missing / replaced), `text_excerpt`, `drawing_number`, `revision`, `meta` (jsonb), `meta_confidence`, `meta_confirmed`, `duplicate_of_id`, `replaced_by_id` |
+| 0011 | `component_drawings` | component -> file link with `is_active`, `linked_by/at`, `superseded_at/by`, `reason`, `review_note`; one active link per component (partial unique index) |
+| 0012 | `component_processes.requirement / skip_reason / skipped_by / skipped_at` | required / not_required / skipped |
+| 0012 | `processes.workspace` | cad / laser / bender / buffer / packager / transporter |
+| 0012 | `employee_job_titles` | extra job titles per employee |
+| 0013 | `cleanup_runs`, `storage_snapshots` | Storage Guardian reports and size history |
+| 0013 | `orders.archived_at / archived_by` | reversible archive flag |
+| 0014 | `order_financials` (`customer_price`), `order_costs` (kind, basis actual / estimate, amount, voided_*) | finance; entries are voided, never edited |
+No existing table lost a column or row. Append-only ledgers are unchanged.

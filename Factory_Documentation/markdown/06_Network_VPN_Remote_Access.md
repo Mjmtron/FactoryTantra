@@ -1,5 +1,8 @@
 # Remote Access Guide
 
+> **V3.0:** the owner can also use a desktop browser (`/owner-console/`). HTTPS proxy, firewall rules and VPN steps for it are in guide 52 and in the
+> Remote Owner Access ZIP. Do not expose PostgreSQL or Remote Desktop to the internet.
+
 Goal: the owner can watch the factory from home or on the road, **without** exposing PostgreSQL and **without** assuming a
 public IP address. Read section 1 first - it decides which options apply to you.
 

@@ -1,0 +1,10 @@
+# WireGuard client (owner's laptop). Only the factory addresses go through the tunnel (split tunnel).
+[Interface]
+Address = 10.8.0.2/24
+PrivateKey = <OWNER_LAPTOP_PRIVATE_KEY>
+
+[Peer]
+PublicKey = <SERVER_PUBLIC_KEY>
+Endpoint = vpn.example.com:51820
+AllowedIPs = 10.8.0.0/24, 192.168.1.0/24
+PersistentKeepalive = 25

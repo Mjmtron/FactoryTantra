@@ -135,3 +135,41 @@ def dependency_state(step: ComponentProcess) -> dict:
 def override_dependency(db: Session, step: ComponentProcess, user: User, reason: str):
     step.dependency_override_by = user.id
     log_history(db, step.component, user, "override", {"process": step.process.name, "reason": reason})
+
+
+REQUIREMENTS = ("required", "not_required", "skipped")
+
+
+def set_requirement(db: Session, comp: Component, step_id: int, requirement: str, reason: str, user: User):
+    """required -> step is part of the route; not_required -> never needed for this part; skipped -> was needed but is
+    explicitly skipped (reason mandatory). Skipping is NOT production: nothing is added to quantities or XP, and the
+    next required step simply becomes the next stage. Steps with recorded production can never be skipped."""
+    from datetime import datetime, timezone
+    step = next((s for s in comp.steps if s.id == step_id), None)
+    if not step:
+        raise HTTPException(404, "Step not found")
+    if requirement not in REQUIREMENTS:
+        raise HTTPException(422, f"requirement must be one of {list(REQUIREMENTS)}")
+    if requirement == "skipped" and not reason.strip():
+        raise HTTPException(422, "A reason is required to skip a process")
+    if requirement != "required":
+        if step.status == "completed" or step.completed_qty > 0 or step.rejected_qty > 0 or step.rework_qty > 0:
+            raise HTTPException(409, "This step already has production recorded; it cannot be skipped or marked not required")
+        step.is_enabled = False
+        step.requirement = requirement
+        step.skip_reason = reason.strip()
+        step.skipped_by, step.skipped_at = user.id, datetime.now(timezone.utc)
+        step.assigned_user_id = None if step.status in ("not_started", "assigned") else step.assigned_user_id
+        if step.status == "assigned" and step.assigned_user_id is None:
+            step.status = "not_started"
+    else:
+        if step.status == "completed":
+            raise HTTPException(409, "Step is completed")
+        step.is_enabled, step.requirement, step.skip_reason = True, "required", ""
+        step.skipped_by = step.skipped_at = None
+        if step.status == "cancelled":
+            step.status = "assigned" if step.assigned_user_id else "not_started"
+            step.cancel_reason = ""
+    log_history(db, comp, user, f"requirement_{requirement}", {"process": step.process.name, "step_id": step.id,
+                                                              "reason": reason.strip()})
+    return step

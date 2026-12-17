@@ -1,5 +1,11 @@
 # Known Limitations
 
+## V3.0 - not built or not verified (honest list)
+**Not built:** OCR for scanned drawings; OS file-change notifications; DXF import, nesting workspace and approval, CypCut export; bend angles / sequence; defect categories, defect photographs, inspection records; label printing, packing types, missing-component screen; transporter screens and proof of delivery; revision notifications; drawing revision stored on each production entry; configurable dependencies beyond "previous required step"; employee availability in bottleneck prediction; machine-hour and electricity cost calculation (costs are entered by hand); PDF report export (CSV only); the new analytics inside the **mobile** Owner screens; Flutter screens for vault administration, storage and finance (API + desktop console only); two-factor sign-in.
+**Not verified:** all new Flutter UI (never compiled); Windows scripts, firewall, Task Scheduler, WireGuard; real browsers and phones; the internet path; the old V2.3 app against the V3 server.
+**Behaviour to know:** handover is strict by default (switch a process to piecewise in guide 56); departments need 3 days of recorded output before the console predicts; the Owner Console's capacity and risk figures are estimates; a changed PDF is never swapped in automatically; skipping a step is refused once production exists on it.
+**Next steps (suggested order):** compile and fix the Flutter code; run the Windows scripts on a test PC; build the nesting / approval objects for CAD and laser; inspection + defect categories; revision notifications; mobile Owner analytics screens.
+
 ## Not built / partial (honest list)
 - **App screens missing for server features:** bulk editor (server API done), process-template editor, sheet-size / material-grade / thickness configuration screens,
   consumption and other new report screens (reports are available as API / export), rework list screen, employee performance screen beyond the profile page,

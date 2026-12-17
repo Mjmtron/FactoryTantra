@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Factory Tantra – Owner Console</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="login-view" class="login hidden">
+  <form id="login-form" class="login-card" autocomplete="on">
+    <h1>Factory Tantra</h1>
+    <p class="muted">Owner Console</p>
+    <div id="https-warning" class="note warn hidden">This connection is not encrypted. Use it only on the factory network or through the VPN. For internet access put the server behind HTTPS (see the Remote Access guide).</div>
+    <label>Username <input name="username" autocomplete="username" required autofocus></label>
+    <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+    <button class="btn primary" type="submit">Sign in</button>
+    <p id="login-error" class="note bad hidden" role="alert"></p>
+  </form>
+</div>
+<div id="app-view" class="app hidden">
+  <aside class="side">
+    <div class="brand">Factory Tantra<small>Owner Console</small></div>
+    <nav id="nav"></nav>
+    <div class="side-foot"><span id="who"></span><button class="btn small" id="btn-logout">Sign out</button></div>
+  </aside>
+  <main>
+    <header class="top">
+      <h1 id="page-title"></h1>
+      <div class="period"><label>Period <select id="period"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option><option value="180">180 days</option></select></label>
+      <button class="btn small" id="btn-refresh">Refresh</button></div>
+    </header>
+    <div id="content" aria-live="polite"></div>
+  </main>
+</div>
+<script src="lib.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

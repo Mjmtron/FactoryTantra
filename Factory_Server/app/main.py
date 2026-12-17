@@ -8,12 +8,29 @@ from fastapi.responses import JSONResponse
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
-from app.api import auth, awi, performance, skills, catalog, dashboard, employees, excel, files, insights, templates, imports, inventory, jobtitles, maintenance, notifications, orders, production, reports, sheets, users
+from app.api import auth, awi, drawings, workspaces, storage, owner, performance, skills, catalog, dashboard, employees, excel, files, insights, templates, imports, inventory, jobtitles, maintenance, notifications, orders, production, reports, sheets, users
 from app.api.auth import limiter
 from app.core.config import get_settings
 from app.core.db import SessionLocal
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+
+
+def _file_logging():
+    """Rotating server log in storage/logs (old rotated files are removed by the Storage Guardian after 30 days)."""
+    try:
+        from logging.handlers import RotatingFileHandler
+        from pathlib import Path
+        d = Path(get_settings().storage_dir) / "logs"
+        d.mkdir(parents=True, exist_ok=True)
+        h = RotatingFileHandler(d / "tantra.log", maxBytes=5_000_000, backupCount=5, encoding="utf-8")
+        h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+        logging.getLogger().addHandler(h)
+    except OSError:
+        pass
+
+
+_file_logging()
 log = logging.getLogger("tantra")
 
 
@@ -33,24 +50,50 @@ async def lifespan(app: FastAPI):
                            "for you), or:  alembic upgrade head.  Details: " + str(e.orig)[:200]) from None
     task = asyncio.create_task(_deadline_loop())
     cleanup = asyncio.create_task(_retention_loop())
+    vault = asyncio.create_task(_drawing_scan_loop())
     yield
     task.cancel()
     cleanup.cancel()
+    vault.cancel()
 
 
 async def _retention_loop():
     """Weekly clean-up (first check 2 minutes after start-up, then hourly; it only runs when a week has passed)."""
-    from app.services.retention import run_if_due
+    from app.services.storage_guardian import scheduled_tick
     await asyncio.sleep(120)
     while True:
         try:
-            await asyncio.to_thread(run_if_due)
+            await asyncio.to_thread(scheduled_tick)
             await asyncio.sleep(3600)
         except asyncio.CancelledError:
             raise
         except Exception:
             log.exception("retention clean-up failed")
             await asyncio.sleep(3600)
+
+
+def _drawing_scan_once():
+    from app.services.drawings import scan_all
+    with SessionLocal() as db:
+        scan_all(db)
+        db.commit()
+
+
+async def _drawing_scan_loop():
+    """Re-index registered drawing folders on a timer (first run 60 s after start-up, so it also resumes after a restart).
+    Failure here must never crash the server; an unreachable folder marks nothing as missing."""
+    minutes = get_settings().drawing_scan_minutes
+    if minutes <= 0:
+        return
+    await asyncio.sleep(60)
+    while True:
+        try:
+            await asyncio.to_thread(_drawing_scan_once)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("drawing scan failed")
+        await asyncio.sleep(minutes * 60)
 
 
 async def _deadline_loop():
@@ -66,12 +109,30 @@ async def _deadline_loop():
             log.exception("deadline scan failed")
 
 
-app = FastAPI(title=get_settings().app_name, version="2.3.0", lifespan=lifespan)
+app = FastAPI(title=get_settings().app_name, version="3.0.0", lifespan=lifespan)
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 app.add_middleware(SlowAPIMiddleware)
 app.add_middleware(CORSMiddleware, allow_origins=get_settings().cors_origins.split(","),
                    allow_methods=["*"], allow_headers=["*"])
+
+
+OWNER_CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
+             "frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    resp = await call_next(request)
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("X-Frame-Options", "DENY")
+    resp.headers.setdefault("Referrer-Policy", "no-referrer")
+    if request.url.path.startswith("/owner-console"):
+        resp.headers["Content-Security-Policy"] = OWNER_CSP
+        resp.headers["Cache-Control"] = "no-store"
+    if request.url.scheme == "https":
+        resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+    return resp
 
 
 @app.exception_handler(Exception)
@@ -110,3 +171,15 @@ app.include_router(maintenance.router)
 app.include_router(awi.router)
 app.include_router(skills.router)
 app.include_router(performance.router)
+app.include_router(drawings.router)
+app.include_router(workspaces.router)
+app.include_router(storage.router)
+app.include_router(owner.router)
+
+
+# v3.0 desktop Owner/Admin console (static, no build step, no CDN): served by the same server, same database.
+from pathlib import Path as _Path
+from fastapi.staticfiles import StaticFiles
+_console = _Path(__file__).parent / "web" / "owner"
+if _console.is_dir():
+    app.mount("/owner-console", StaticFiles(directory=str(_console), html=True), name="owner-console")

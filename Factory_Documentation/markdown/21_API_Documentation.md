@@ -1,21 +1,18 @@
 # API Documentation
 
-Interactive documentation is always available on the running server: `http://<server>:8000/docs` (Swagger) and `/openapi.json`.
-Below is the reference **generated from the code** (198 endpoints, server 2.3.0). Conventions: JSON bodies, `Authorization: Bearer <access token>`,
-errors are `{"detail": ...}`. Every endpoint lists the permission it needs.
+Interactive documentation on the running server: `http://<server>:8000/docs` and `/openapi.json` (on an internet-facing proxy these are **not** published).
+Below is the reference **generated from the code** (256 endpoints, server 3.0.0). Conventions: JSON bodies, `Authorization: Bearer <access token>`, errors are `{"detail": ...}`.
 
-## New in V2.3 (groups `awi`, `skills`, `performance`)
+## New in V3.0 (groups `drawings`, `workspaces`, `storage`, `owner`, plus `/auth/web/*`)
 | Area | Endpoints |
 |---|---|
-| XP ledger | `GET /xp/me`, `GET /xp/users/{id}`, `POST /xp/adjust`, `POST /xp/verify/{log_id}`, `GET/PUT /xp/config` |
-| Corrections | `GET /production/my-entries`, `GET /corrections/error-classes`, `POST/GET /corrections`, `POST /corrections/{id}/decision` |
-| Flags | `GET /anomalies`, `POST /anomalies/{id}/review` |
-| Skills / training | `GET /skills/me`, `GET /skills/users/{id}`, `POST /skills/assessments`, `GET /skills/assessments/{id}`, `GET /skills/recommendations`, `GET/PUT /skills/requirements`, `GET /skills/overrides`, `POST /training`, `POST /training/{id}/complete`, `GET /training/users/{id}` |
-| Shared tasks | `GET/PUT /tasks/{id}/contributions` |
-| Performance | `GET /performance/me`, `GET /performance/users/{id}` |
-| Achievements / boards | `GET /achievements/me`, `POST /achievements/evaluate`, `POST /achievements/award`, `GET /leaderboards` |
-| Dashboard | `GET /dashboard/intelligence` |
-Changed (additive): `POST /tasks/{id}/assign` accepts `override_reason` and may return `skill_check`.
+| Drawing Vault (admin) | `GET/POST /drawings/folders`, `DELETE /drawings/folders/{id}`, `POST /drawings/scan`, `GET /drawings`, `PATCH /drawings/{id}/metadata`, `GET /drawings/{id}/file`, `POST /drawings/links`, `DELETE /drawings/links/{id}`, `GET /drawings/components/{id}/suggestions`, `GET /drawings/orders/{id}/suggestions`, `POST /drawings/orders/{id}/link-unique` |
+| Drawings (workers) | `GET /drawings/my-tasks`, `GET /drawings/components/{id}`, `.../file`, `.../info`, `.../page/{n}.png`, `.../search?q=` - errors say *no drawing linked* / *missing on server* in `detail` and `X-Drawing-State` |
+| Workflow | `PUT /components/{id}/workflow/steps/{step}/requirement`, `GET /workspaces/handover/{component}` |
+| Workspaces | `GET /workspaces/mine`, `GET /workspaces/{key}/jobs`, `PUT /workspaces/users/{id}/titles`, `PUT /workspaces/processes/{id}` |
+| Storage Guardian | `/storage/dashboard`, `/config`, `/cleanup`, `/runs`, `/duplicates`, `/db-health`, `/db-maintain`, `/backups`, `/backups/verify|mirror|restore-test`, `/archive-candidates`, `/orders/{id}/archive|unarchive` |
+| Owner console | `/owner/overview|bottlenecks|delay-risk|capacity|quality|utilisation|inventory|delivery`, `/owner/finance/...`, `/owner/export/{kind}.csv`, `/owner/security/login-failures`; `GET /orders?archived=active|all|only` |
+| Browser sessions | `POST /auth/web/login`, `/auth/web/refresh`, `/auth/web/logout` |
 
 ## Error format
 
@@ -60,6 +57,17 @@ Body (JSON): `username`: string, `full_name`: string, `phone`: string
 Needs: public
 
 Body (JSON): `refresh_token`*: string
+
+### `POST /auth/web/login`
+Needs: public
+
+Body (JSON): `username`*: string, `password`*: string, `device_name`: string
+
+### `POST /auth/web/logout`
+Needs: public
+
+### `POST /auth/web/refresh`
+Needs: public
 
 ## users
 
@@ -423,10 +431,17 @@ Parameters: `cid` (path, required), `step_id` (path, required)
 
 Body (JSON): `reason`*: string
 
+### `PUT /components/{cid}/workflow/steps/{step_id}/requirement`
+Needs: `workflow.configure`
+
+Parameters: `cid` (path, required), `step_id` (path, required)
+
+Body (JSON): `requirement`*: string, `reason`: string
+
 ### `GET /orders`
 Needs: `orders.read`
 
-Parameters: `company_id` (query), `status` (query), `search` (query), `limit` (query), `offset` (query)
+Parameters: `company_id` (query), `status` (query), `search` (query), `archived` (query), `limit` (query), `offset` (query)
 
 ### `POST /orders`
 Needs: `orders.write`
@@ -1087,6 +1102,274 @@ Parameters: `days` (query)
 Needs: any signed-in user
 
 Parameters: `uid` (path, required), `days` (query)
+
+## drawings
+
+### `GET /drawings`
+Needs: `drawings.manage`
+
+Parameters: `q` (query), `status` (query), `material` (query), `thickness` (query), `unconfirmed` (query), `limit` (query), `offset` (query)
+
+### `GET /drawings/components/{cid}`
+Needs: any signed-in user
+
+Parameters: `cid` (path, required)
+
+### `GET /drawings/components/{cid}/file`
+Needs: any signed-in user
+
+Parameters: `cid` (path, required)
+
+### `GET /drawings/components/{cid}/info`
+Needs: any signed-in user
+
+Parameters: `cid` (path, required)
+
+### `GET /drawings/components/{cid}/page/{n}.png`
+Needs: any signed-in user
+
+Parameters: `cid` (path, required), `n` (path, required), `scale` (query), `rotate` (query), `thumb` (query)
+
+### `GET /drawings/components/{cid}/search`
+Needs: any signed-in user
+
+Parameters: `cid` (path, required), `q` (query, required)
+
+### `GET /drawings/components/{cid}/suggestions`
+Needs: `drawings.manage`
+
+Parameters: `cid` (path, required)
+
+### `GET /drawings/folders`
+Needs: `drawings.manage`
+
+### `POST /drawings/folders`
+Needs: `drawings.manage`
+
+Body (JSON): `path`*: string
+
+### `DELETE /drawings/folders/{fid}`
+Needs: `drawings.manage`
+
+Parameters: `fid` (path, required)
+
+### `POST /drawings/links`
+Needs: `drawings.manage`
+
+Body (JSON): `component_id`*: number, `drawing_file_id`*: number, `replace`: boolean, `reason`: string
+
+### `DELETE /drawings/links/{lid}`
+Needs: `drawings.manage`
+
+Parameters: `lid` (path, required), `reason` (query)
+
+### `GET /drawings/my-tasks`
+Needs: any signed-in user
+
+### `POST /drawings/orders/{oid}/link-unique`
+Needs: `drawings.manage`
+
+Parameters: `oid` (path, required)
+
+### `GET /drawings/orders/{oid}/suggestions`
+Needs: `drawings.manage`
+
+Parameters: `oid` (path, required)
+
+### `POST /drawings/scan`
+Needs: `drawings.manage`
+
+Parameters: `folder_id` (query), `full` (query)
+
+### `GET /drawings/{did}/file`
+Needs: `drawings.manage`
+
+Parameters: `did` (path, required)
+
+### `PATCH /drawings/{did}/metadata`
+Needs: `drawings.manage`
+
+Parameters: `did` (path, required)
+
+Body (JSON): `drawing_number`: string, `revision`: string, `confirm`: boolean
+
+## workspaces
+
+### `GET /workspaces/handover/{cid}`
+Needs: `orders.read`
+
+Parameters: `cid` (path, required)
+
+### `GET /workspaces/mine`
+Needs: any signed-in user
+
+### `PUT /workspaces/processes/{pid}`
+Needs: `workflow.configure`
+
+Parameters: `pid` (path, required)
+
+Body (JSON): `workspace`*: string
+
+### `PUT /workspaces/users/{uid}/titles`
+Needs: `employees.write`
+
+Parameters: `uid` (path, required)
+
+Body (JSON): `job_title_ids`*: array
+
+### `GET /workspaces/{key}/jobs`
+Needs: any signed-in user
+
+Parameters: `key` (path, required)
+
+## storage
+
+### `GET /storage/archive-candidates`
+Needs: `storage.manage`
+
+Parameters: `days` (query)
+
+### `GET /storage/backups`
+Needs: `storage.manage`
+
+### `POST /storage/backups/mirror`
+Needs: `storage.manage`
+
+Body (JSON): `name`*: string, `location`: string
+
+### `POST /storage/backups/restore-test`
+Needs: `system.configure`
+
+Body (JSON): `name`*: string, `location`: string
+
+### `POST /storage/backups/verify`
+Needs: `storage.manage`
+
+Body (JSON): `name`*: string, `location`: string
+
+### `POST /storage/cleanup`
+Needs: `storage.manage`
+
+Parameters: `dry_run` (query)
+
+### `GET /storage/config`
+Needs: `storage.manage`
+
+### `PUT /storage/config`
+Needs: `storage.manage`
+
+Body (JSON): (free-form JSON)
+
+### `GET /storage/dashboard`
+Needs: `storage.manage`
+
+### `GET /storage/db-health`
+Needs: `storage.manage`
+
+### `POST /storage/db-maintain`
+Needs: `system.configure`
+
+### `GET /storage/duplicates`
+Needs: `storage.manage`
+
+### `POST /storage/orders/{oid}/archive`
+Needs: `storage.manage`
+
+Parameters: `oid` (path, required)
+
+### `POST /storage/orders/{oid}/unarchive`
+Needs: `storage.manage`
+
+Parameters: `oid` (path, required)
+
+### `GET /storage/runs`
+Needs: `storage.manage`
+
+Parameters: `limit` (query)
+
+## owner
+
+### `GET /owner/bottlenecks`
+Needs: `dashboard.owner`
+
+Parameters: `days` (query)
+
+### `GET /owner/capacity`
+Needs: `dashboard.owner`
+
+Parameters: `horizon_days` (query), `days` (query)
+
+### `GET /owner/delay-risk`
+Needs: `dashboard.owner`
+
+Parameters: `days` (query)
+
+### `GET /owner/delivery`
+Needs: `dashboard.owner`
+
+Parameters: `days` (query)
+
+### `GET /owner/export/{kind}.csv`
+Needs: `dashboard.owner`
+
+Parameters: `kind` (path, required), `days` (query)
+
+### `POST /owner/finance/costs/{cid}/void`
+Needs: `finance.write`
+
+Parameters: `cid` (path, required)
+
+Body (JSON): `reason`*: string
+
+### `GET /owner/finance/orders/{oid}`
+Needs: `finance.read`
+
+Parameters: `oid` (path, required)
+
+### `POST /owner/finance/orders/{oid}/costs`
+Needs: `finance.write`
+
+Parameters: `oid` (path, required)
+
+Body (JSON): `kind`*: string, `basis`*: string, `amount`*: number, `incurred_on`: string, `note`: string
+
+### `PUT /owner/finance/orders/{oid}/price`
+Needs: `finance.write`
+
+Parameters: `oid` (path, required)
+
+Body (JSON): `customer_price`: number, `note`: string
+
+### `GET /owner/finance/profitability`
+Needs: `finance.read`
+
+### `GET /owner/finance/revenue-expenses`
+Needs: `finance.read`
+
+### `GET /owner/inventory`
+Needs: `dashboard.owner`
+
+Parameters: `days` (query)
+
+### `GET /owner/overview`
+Needs: `dashboard.owner`
+
+Parameters: `days` (query)
+
+### `GET /owner/quality`
+Needs: `dashboard.owner`
+
+Parameters: `days` (query)
+
+### `GET /owner/security/login-failures`
+Needs: `audit.read`
+
+Parameters: `hours` (query)
+
+### `GET /owner/utilisation`
+Needs: `dashboard.owner`
+
+Parameters: `days` (query)
 
 ## system
 

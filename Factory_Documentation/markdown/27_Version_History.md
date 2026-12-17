@@ -1,5 +1,8 @@
 # Version History
 
+## 3.0.0 (this release)
+Migrations 0011-0014 (additive). New: Drawing Vault (PDF indexing, change detection, links, worker access, server-rendered viewer, clear missing-file messages); per-step requirement (required / not required / skipped with reason) and handover view; role workspaces with multi-role switcher; Storage Guardian (safe clean-up, dashboard, verified / mirrored backups, restore test, DB health, archiving, upgrade rehearsal); desktop Owner Console with analytics, CSV export and owner-only finance; browser cookie sessions, failed-login audit, security headers; Remote Owner Access package (Caddy, firewall, VPN). Audit rows are no longer pruned by default. Server 299 tests; Flutter UI not compiled. See guides 42-60.
+
 ## 2.3.0 (this release)
 Adaptive Workforce Intelligence. Migrations 0009-0010 (additive). New: append-only XP ledger (Earned / Pending / Bonus), adaptive XP engine with configurable weights (V2.2 formula stays the default),
 corrections with reversal logs and XP difference, record-only anomaly flags, skill profiles / assessments / training, skill-gated assignment with recorded manager overrides, shared-task XP split,

@@ -1,5 +1,7 @@
 # Installation Guide - Android Studio, Flutter and the Mobile App
 
+> **V3.0:** this guide still applies. Differences for V3 (upgrade rehearsal, new settings, HTTPS option, what to run first on the Flutter project) are in guides 59 and 60.
+
 For someone with basic computer knowledge. Do the steps in order. Time: about 1-2 hours the first time
 (mostly downloads).
 

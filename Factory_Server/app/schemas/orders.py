@@ -108,3 +108,8 @@ class OverrideIn(BaseModel):
 class ReserveIn(BaseModel):
     utilization: Decimal = Field(default=Decimal("0.75"), gt=0, le=1)  # nesting yield used for the estimate
     dry_run: bool = False
+
+
+class RequirementIn(BaseModel):
+    requirement: str          # required | not_required | skipped
+    reason: str = ""

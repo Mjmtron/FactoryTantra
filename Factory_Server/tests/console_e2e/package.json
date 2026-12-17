@@ -1,0 +1,7 @@
+{
+  "name": "tantra-console-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Runs the Owner Console (app/web/owner) in jsdom against a live test server. Used by tests/test_console_e2e.py",
+  "dependencies": { "jsdom": "24.1.3" }
+}

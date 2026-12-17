@@ -20,6 +20,8 @@ Windows: `scripts\install.ps1` (see the Server Setup Guide; not executed by the 
 | Demo data (optional) | `python -m seed.sample_data` (password `Demo@12345`) | same |
 | Regenerate API/ER docs | `python -m scripts.gen_docs docs/generated` | same |
 
+V3.0 (Drawing Vault, role workspaces, Storage Guardian, desktop Owner Console): see `CHANGELOG_V3.0.md` and guides 42-60; upgrade with `python -m scripts.upgrade_rehearsal` first (guide 59). Migrations 0011-0014.
+
 V2.3 (Adaptive Workforce Intelligence): see `CHANGELOG_V2.3.md` and guides 34-41. Upgrade from V2.2: back up, replace files, restart (migrations 0009-0010 run automatically).
 
 API docs once running: `http://<server>:8000/docs`. Full manuals are in `Factory_Documentation.zip`.

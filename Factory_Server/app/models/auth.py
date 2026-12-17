@@ -137,3 +137,10 @@ class EmployeeTaskPreference(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     process_id: Mapped[int] = mapped_column(ForeignKey("processes.id", ondelete="CASCADE"), primary_key=True)
     level: Mapped[str] = mapped_column(String(10))
+
+
+class EmployeeJobTitle(Base):
+    """v3.0: additional job titles (roles) an employee is authorised for, besides Employee.job_title_id."""
+    __tablename__ = "employee_job_titles"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    job_title_id: Mapped[int] = mapped_column(ForeignKey("job_titles.id", ondelete="CASCADE"), primary_key=True)

@@ -130,8 +130,15 @@ def run_cleanup(db: Session, dry_run: bool = False) -> dict:
     pruned = 0
     bdir = Path(s.storage_dir) / "backups"
     if s.retention_backups_keep > 0 and bdir.is_dir():
+        from app.services.storage_guardian import verify_backup   # local import: avoids a cycle
         zips = sorted(bdir.glob("tantra_*.zip"), key=lambda p: p.stat().st_mtime, reverse=True)
-        for z in zips[s.retention_backups_keep:]:
+        kept, extra = zips[:s.retention_backups_keep], zips[s.retention_backups_keep:]
+        # The only valid backup is never deleted: if none of the kept ones verifies, keep the newest verified older one too.
+        if extra and not any(verify_backup(k, deep=False)["ok"] for k in kept):
+            rescue = next((z for z in extra if verify_backup(z, deep=False)["ok"]), None)
+            extra = [z for z in extra if z is not rescue]
+            res["backup_prune_warning"] = "none of the newest backups verified; an older valid backup was kept"
+        for z in extra:
             pruned += 1
             if not dry_run:
                 _rm_file(z)
