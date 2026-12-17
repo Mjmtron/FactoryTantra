@@ -1,0 +1,29 @@
+{
+  "id": "owner-audit",
+  "title": "Audit Logs",
+  "description": "Who did what and when.",
+  "roles": [
+    "owner"
+  ],
+  "module": "audit",
+  "version": "4.0.0",
+  "tags": [
+    "audit",
+    "log",
+    "history"
+  ],
+  "errors": [],
+  "related": [],
+  "tutorial": null,
+  "verification": "tested",
+  "steps": [
+    {
+      "title": "What is recorded",
+      "body": "Sign-ins, account changes (deactivate, archive, delete), imports, drawing links, backups and developer actions are written to the audit log."
+    },
+    {
+      "title": "Find an entry",
+      "body": "Type part of an action name, for example `user.delete`, in the filter box."
+    }
+  ]
+}

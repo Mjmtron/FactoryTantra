@@ -1,0 +1,34 @@
+# Factory Tantra: API + PostgreSQL.  Start:  docker compose up -d --build
+# First owner account:  docker compose exec api python -m scripts.create_owner --username owner --full-name "Owner"
+# NOTE: PostgreSQL is deliberately NOT published to the host - only the API port is reachable.
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: tantra
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+      POSTGRES_DB: factory_tantra
+    volumes:
+      - tantra_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tantra -d factory_tantra"]
+      interval: 5s
+      retries: 10
+  api:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://tantra:${DB_PASSWORD}@db:5432/factory_tantra
+      SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env}
+      STORAGE_DIR: /srv/tantra/storage
+    volumes:
+      - tantra_storage:/srv/tantra/storage
+    ports:
+      - "${API_PORT:-8000}:8000"
+volumes:
+  tantra_pgdata:
+  tantra_storage:

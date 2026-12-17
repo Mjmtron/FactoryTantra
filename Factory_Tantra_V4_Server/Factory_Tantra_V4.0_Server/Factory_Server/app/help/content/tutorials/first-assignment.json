@@ -1,0 +1,23 @@
+{
+  "id": "first-assignment",
+  "title": "Managing your team",
+  "roles": [
+    "admin",
+    "owner"
+  ],
+  "version": "4.0.0",
+  "steps": [
+    {
+      "title": "Accounts",
+      "body": "Active, Deactivated and Archived Employees are separate tabs."
+    },
+    {
+      "title": "Deactivate, not delete",
+      "body": "Deactivating keeps all history. Permanent deletion is only possible for accounts without history."
+    },
+    {
+      "title": "Reactivate",
+      "body": "A deactivated person can be reactivated with the same history."
+    }
+  ]
+}

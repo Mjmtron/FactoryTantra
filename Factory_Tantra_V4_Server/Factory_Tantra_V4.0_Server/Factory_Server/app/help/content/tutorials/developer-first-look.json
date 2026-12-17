@@ -1,0 +1,22 @@
+{
+  "id": "developer-first-look",
+  "title": "Developer Console tour",
+  "roles": [
+    "developer"
+  ],
+  "version": "4.0.0",
+  "steps": [
+    {
+      "title": "Overview",
+      "body": "Health and emergency findings are at the top."
+    },
+    {
+      "title": "Safe tabs",
+      "body": "Errors, API Explorer, Database and Network are read-only."
+    },
+    {
+      "title": "Maintenance",
+      "body": "Backup and restart need a reason and a typed confirmation, and are audited."
+    }
+  ]
+}

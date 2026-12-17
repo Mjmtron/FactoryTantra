@@ -1,0 +1,36 @@
+{
+  "id": "employee-offline",
+  "title": "Working offline and synchronising",
+  "description": "What happens without a connection.",
+  "roles": [
+    "employee"
+  ],
+  "module": "offline",
+  "version": "4.0.0",
+  "tags": [
+    "offline",
+    "sync",
+    "no network",
+    "connection"
+  ],
+  "errors": [],
+  "related": [
+    "employee-my-work"
+  ],
+  "tutorial": null,
+  "verification": "source-reviewed",
+  "steps": [
+    {
+      "title": "It keeps working",
+      "body": "The phone app stores your updates on the phone when there is no connection."
+    },
+    {
+      "title": "Synchronising",
+      "body": "When the connection returns the app sends the saved updates by itself. Each update is sent only once even if the connection drops in the middle. The sync status screen shows what is waiting."
+    },
+    {
+      "title": "The desktop needs a connection",
+      "body": "The desktop web page does not work offline; use the phone app if the network is unreliable."
+    }
+  ]
+}

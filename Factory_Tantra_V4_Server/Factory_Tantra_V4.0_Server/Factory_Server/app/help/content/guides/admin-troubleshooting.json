@@ -1,0 +1,46 @@
+{
+  "id": "admin-troubleshooting",
+  "title": "Troubleshooting common operational problems",
+  "description": "Quick answers.",
+  "roles": [
+    "admin",
+    "owner"
+  ],
+  "module": "help",
+  "version": "4.0.0",
+  "tags": [
+    "problem",
+    "troubleshoot",
+    "error",
+    "cannot"
+  ],
+  "errors": [],
+  "related": [
+    "admin-employees",
+    "admin-drawing-vault"
+  ],
+  "tutorial": null,
+  "verification": "tested",
+  "steps": [
+    {
+      "title": "A part shows no drawing",
+      "body": "Open the order, look at the part's drawing state. *no_drawing_found*: the PDF is not in the library or its name does not contain the drawing number. *choose*: review candidates. *missing_on_server*: the file moved or the drive is offline."
+    },
+    {
+      "title": "An import row shows an error",
+      "body": "Read the Details column: it names the problem (missing quantity, unknown column and so on). Fix the sheet and preview again."
+    },
+    {
+      "title": "An employee cannot sign in",
+      "body": "Check **Employees**: if the account is under Deactivated or Archived, reactivate it. After repeated wrong passwords an account locks for a while."
+    },
+    {
+      "title": "Delete is blocked",
+      "body": "That is expected when the person has history. Deactivate, then archive."
+    },
+    {
+      "title": "The whole system is unreachable",
+      "body": "Tell the developer. See *Opening Factory Tantra from outside the factory*."
+    }
+  ]
+}

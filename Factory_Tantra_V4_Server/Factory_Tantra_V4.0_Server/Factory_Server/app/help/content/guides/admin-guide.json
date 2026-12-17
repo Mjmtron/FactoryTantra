@@ -1,0 +1,33 @@
+{
+  "id": "admin-guide",
+  "title": "Admin Guide: start here",
+  "description": "The administrator's daily work in one page.",
+  "roles": [
+    "admin",
+    "owner"
+  ],
+  "module": "overview",
+  "version": "4.0.0",
+  "tags": [
+    "admin",
+    "overview"
+  ],
+  "errors": [],
+  "related": [
+    "admin-orders",
+    "admin-excel-import",
+    "admin-drawing-vault"
+  ],
+  "tutorial": null,
+  "verification": "tested",
+  "steps": [
+    {
+      "title": "Your menu",
+      "body": "Orders, Excel Import, Production Workflow, Employees, Inventory, Sheet Management, Machines, Quality Control, Drawing Vault, QR Labels, Reports. What you see depends on your permissions."
+    },
+    {
+      "title": "A normal day",
+      "body": "1. Check **Notifications** and the **Dashboard**.\n2. Import or create new orders.\n3. Make sure every part has a drawing (**Drawing Vault**).\n4. Watch **Production Workflow** and **Quality Control**.\n5. Keep **Inventory** up to date."
+    }
+  ]
+}

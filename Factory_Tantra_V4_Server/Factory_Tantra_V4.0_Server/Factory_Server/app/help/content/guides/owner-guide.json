@@ -1,0 +1,39 @@
+{
+  "id": "owner-guide",
+  "title": "Owner Guide: start here",
+  "description": "What the owner can see and do, on the desktop and on the phone.",
+  "roles": [
+    "owner"
+  ],
+  "module": "overview",
+  "version": "4.0.0",
+  "tags": [
+    "owner",
+    "overview"
+  ],
+  "errors": [],
+  "related": [
+    "owner-dashboard",
+    "owner-remote-access"
+  ],
+  "tutorial": null,
+  "verification": "tested",
+  "steps": [
+    {
+      "title": "What you can do",
+      "body": "As the owner you can see the whole business: orders, production, people, stock, money and the audit trail. You are **not** a production worker: you have no tasks, no XP and no task preferences."
+    },
+    {
+      "title": "Where to look first",
+      "body": "- **Dashboard**: open orders, orders on time, delayed orders, bottlenecks, utilisation.\n- **Orders**: every order and its progress.\n- **Profitability**: actual cost against price (owner-only finance permission).\n- **Reports** and **Audit Logs**: detail and history."
+    },
+    {
+      "title": "Desktop and phone",
+      "body": "On a computer open the address your developer gave you in Chrome or Edge, and sign in. On the phone use the Factory Tantra app. Both show the same data because they use the same server."
+    },
+    {
+      "title": "Remote access",
+      "body": "From outside the factory your computer or phone must be connected to Tailscale. Tailscale only gets you to the server; you still sign in with your own Factory Tantra login."
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+{
+  "id": "admin-employees",
+  "title": "Employees: deactivate, reactivate, archive, delete",
+  "description": "The four employee operations and what each one does.",
+  "roles": [
+    "admin",
+    "owner"
+  ],
+  "module": "employees",
+  "version": "4.0.0",
+  "tags": [
+    "employee",
+    "deactivate",
+    "archive",
+    "delete",
+    "reactivate",
+    "leave"
+  ],
+  "errors": [
+    "This account has history",
+    "You cannot delete your own account"
+  ],
+  "related": [
+    "admin-guide"
+  ],
+  "tutorial": "first-assignment",
+  "verification": "tested",
+  "steps": [
+    {
+      "title": "Deactivate",
+      "body": "Blocks login at once, signs the person out everywhere, releases unfinished assignments and stops new ones. **All history stays.** Use this when someone leaves or is away long-term."
+    },
+    {
+      "title": "Reactivate",
+      "body": "Restores the same account with its history and role permissions. Works from the Deactivated and the Archived lists."
+    },
+    {
+      "title": "Archive",
+      "body": "Moves a deactivated account to **Archived Employees** so your main list stays tidy. Nothing is deleted; **Unarchive** puts it back."
+    },
+    {
+      "title": "Delete permanently",
+      "body": "Allowed only for an account with **no history at all** (for example one created by mistake). If production, inventory, XP, workflow or audit records exist, deletion is blocked and the screen tells you exactly why. The system never deletes history and never turns a delete into a deactivation behind your back."
+    },
+    {
+      "title": "Protections",
+      "body": "You cannot delete yourself, and the last active owner cannot be deactivated or deleted."
+    }
+  ]
+}

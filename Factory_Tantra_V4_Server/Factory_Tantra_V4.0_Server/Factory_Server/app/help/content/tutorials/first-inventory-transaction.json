@@ -1,0 +1,23 @@
+{
+  "id": "first-inventory-transaction",
+  "title": "Your first stock movement",
+  "roles": [
+    "admin",
+    "owner"
+  ],
+  "version": "4.0.0",
+  "steps": [
+    {
+      "title": "Pick an item",
+      "body": "Find the item in the table."
+    },
+    {
+      "title": "Add or consume",
+      "body": "Press Add or Consume, enter the quantity and a note."
+    },
+    {
+      "title": "Record",
+      "body": "Press Record. The movement is saved in the item's history."
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+# Fallback when a pinned version in requirements.txt cannot be installed (for example a newer Python). Less tested.
+# passlib 1.7.4 only works with bcrypt < 4.1, so those two stay pinned.
+fastapi>=0.110
+uvicorn>=0.29
+sqlalchemy>=2.0
+alembic>=1.13
+psycopg[binary]>=3.1
+pydantic-settings>=2.2
+passlib==1.7.4
+bcrypt==4.0.1
+python-jose>=3.3
+python-multipart>=0.0.9
+openpyxl>=3.1
+reportlab>=4.0
+slowapi>=0.1.9
+websockets>=12
+anyio>=4
+xlrd>=2.0.1
+segno>=1.6
+pymupdf>=1.24
+psutil
+httpx

@@ -1,0 +1,39 @@
+{
+  "id": "developer-errors",
+  "title": "Error Centre",
+  "description": "Finding and reading server errors.",
+  "roles": [
+    "developer"
+  ],
+  "module": "errors",
+  "version": "4.0.0",
+  "tags": [
+    "error",
+    "traceback",
+    "request id",
+    "500",
+    "exception"
+  ],
+  "errors": [
+    "Internal server error"
+  ],
+  "related": [
+    "developer-console"
+  ],
+  "tutorial": null,
+  "verification": "tested",
+  "steps": [
+    {
+      "title": "What is recorded",
+      "body": "Unhandled server errors, HTTP 5xx responses, database errors, background task failures (including the drawing scan) with time, category, request ID and a diagnostic traceback."
+    },
+    {
+      "title": "Request ID",
+      "body": "Every response carries an `X-Request-ID`. A user who reports a failure can give you the ID shown on the error screen; search for it here."
+    },
+    {
+      "title": "Safe to read",
+      "body": "Passwords, tokens, secrets, e-mail and phone-like text and directory names are removed before anything is stored."
+    }
+  ]
+}

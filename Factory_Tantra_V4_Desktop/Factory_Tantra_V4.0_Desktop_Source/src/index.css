@@ -1,0 +1,24 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 0 0% 98%; --foreground: 222 30% 12%; --card: 0 0% 100%; --card-foreground: 222 30% 12%;
+    --primary: 36 95% 44%; --primary-foreground: 0 0% 100%; --secondary: 214 20% 92%; --secondary-foreground: 222 30% 18%;
+    --muted: 214 20% 94%; --muted-foreground: 215 14% 38%; --accent: 214 20% 90%; --accent-foreground: 222 30% 18%;
+    --destructive: 0 72% 46%; --destructive-foreground: 0 0% 100%; --border: 214 16% 84%; --input: 214 16% 80%; --ring: 36 95% 44%;
+    --success: 142 64% 28%; --warning: 32 92% 36%;
+  }
+  .dark {
+    --background: 222 24% 8%; --foreground: 210 20% 94%; --card: 222 22% 11%; --card-foreground: 210 20% 94%;
+    --primary: 38 92% 52%; --primary-foreground: 222 30% 8%; --secondary: 222 16% 18%; --secondary-foreground: 210 20% 92%;
+    --muted: 222 16% 15%; --muted-foreground: 215 14% 66%; --accent: 222 16% 20%; --accent-foreground: 210 20% 94%;
+    --destructive: 0 72% 52%; --destructive-foreground: 0 0% 100%; --border: 222 14% 22%; --input: 222 14% 26%; --ring: 38 92% 52%;
+    --success: 142 60% 50%; --warning: 38 92% 56%;
+  }
+  * { @apply border-border; }
+  body { @apply bg-background text-foreground antialiased; font-feature-settings: "tnum"; }
+  :focus-visible { @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-background; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

@@ -1,0 +1,110 @@
+[
+ {
+  "name": "login: wrong password is rejected with a clear message",
+  "passed": true,
+  "detail": "",
+  "seconds": 0.5
+ },
+ {
+  "name": "unauthenticated visit to a private page redirects to login",
+  "passed": true,
+  "detail": "",
+  "seconds": 0.2
+ },
+ {
+  "name": "session security: refresh cookie is HttpOnly + SameSite=Strict, no token in web storage, reload keeps session, logout ends it",
+  "passed": true,
+  "detail": "",
+  "seconds": 1.2
+ },
+ {
+  "name": "owner: dashboard renders live analytics and full navigation",
+  "passed": true,
+  "detail": "",
+  "seconds": 0.7
+ },
+ {
+  "name": "admin: no finance/audit navigation; orders list and order detail open",
+  "passed": true,
+  "detail": "",
+  "seconds": 0.9
+ },
+ {
+  "name": "employee: simplified navigation, forbidden pages are refused",
+  "passed": true,
+  "detail": "",
+  "seconds": 0.8
+ },
+ {
+  "name": "developer: lands on Developer Console, sees only technical navigation",
+  "passed": true,
+  "detail": "",
+  "seconds": 1.3
+ },
+ {
+  "name": "developer: error centre, API explorer (probe is GET-as-self), database inspector, network, versions",
+  "passed": true,
+  "detail": "",
+  "seconds": 1.9
+ },
+ {
+  "name": "developer: restart/backup need a reason and a typed confirmation",
+  "passed": true,
+  "detail": "",
+  "seconds": 0.7
+ },
+ {
+  "name": "excel import: errors block commit (all-or-nothing); corrected file previews, commits once; re-import creates no duplicates",
+  "passed": true,
+  "detail": "",
+  "seconds": 1.6
+ },
+ {
+  "name": "drawing vault: browse approved root, register, scan, status cards, outside-root refused",
+  "passed": true,
+  "detail": "",
+  "seconds": 1.5
+ },
+ {
+  "name": "employees: deactivate -> archived tab -> delete blocked/allowed explanations",
+  "passed": true,
+  "detail": "",
+  "seconds": 2.2
+ },
+ {
+  "name": "help centre: list, search by error message, contextual Help opens the right guide, tutorial replay, role filtering",
+  "passed": true,
+  "detail": "",
+  "seconds": 1.0
+ },
+ {
+  "name": "first-run tutorial banner can be dismissed without blocking use",
+  "passed": true,
+  "detail": "",
+  "seconds": 0.9
+ },
+ {
+  "name": "employee: my work, report a problem, open drawing dialog flow",
+  "passed": true,
+  "detail": "",
+  "seconds": 0.6
+ },
+ {
+  "name": "cross-client: employee updates on the desktop -> the phone API sees it; phone-side change -> desktop sees it; app versions listed",
+  "passed": true,
+  "detail": "",
+  "seconds": 2.5
+ },
+ {
+  "name": "theme toggle and responsive menu work",
+  "passed": true,
+  "detail": "",
+  "seconds": 0.7
+ },
+ {
+  "name": "api failure shows an error state, not a blank screen",
+  "passed": true,
+  "detail": "",
+  "seconds": 0.6
+ }
+]

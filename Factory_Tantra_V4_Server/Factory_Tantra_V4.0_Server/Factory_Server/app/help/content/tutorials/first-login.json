@@ -1,0 +1,22 @@
+{
+  "id": "first-login",
+  "title": "Welcome: your first sign-in",
+  "roles": [
+    "all"
+  ],
+  "version": "4.0.0",
+  "steps": [
+    {
+      "title": "Your menu",
+      "body": "The menu on the left shows only what your role may use."
+    },
+    {
+      "title": "Help is always close",
+      "body": "Every screen has a Help button that opens the guide for that screen."
+    },
+    {
+      "title": "Theme and sign-out",
+      "body": "Use the buttons at the top right for light/dark theme and to sign out."
+    }
+  ]
+}

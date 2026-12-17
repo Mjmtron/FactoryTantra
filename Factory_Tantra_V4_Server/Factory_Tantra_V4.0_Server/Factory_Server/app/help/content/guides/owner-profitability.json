@@ -1,0 +1,32 @@
+{
+  "id": "owner-profitability",
+  "title": "Profitability",
+  "description": "Actual versus estimated cost and profit by order (owner finance permission).",
+  "roles": [
+    "owner"
+  ],
+  "module": "finance",
+  "version": "4.0.0",
+  "tags": [
+    "profit",
+    "cost",
+    "price",
+    "finance"
+  ],
+  "errors": [],
+  "related": [
+    "owner-dashboard"
+  ],
+  "tutorial": null,
+  "verification": "tested",
+  "steps": [
+    {
+      "title": "Who can see it",
+      "body": "Only accounts with the finance permission. Administrators and developers do **not** see prices or costs."
+    },
+    {
+      "title": "Reading it",
+      "body": "Open **Profitability**. Orders that have a price and recorded costs show their result. Orders without a price are not guessed: enter the price and costs on the order's finance record first."
+    }
+  ]
+}

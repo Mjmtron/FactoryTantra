@@ -1,0 +1,23 @@
+{
+  "id": "first-order",
+  "title": "Creating your first order",
+  "roles": [
+    "admin",
+    "owner"
+  ],
+  "version": "4.0.0",
+  "steps": [
+    {
+      "title": "New order",
+      "body": "Press New order."
+    },
+    {
+      "title": "Fill in the basics",
+      "body": "Choose the company, enter the order number, due date and priority."
+    },
+    {
+      "title": "Add parts",
+      "body": "Parts normally come from Excel Import. Open Excel Import next."
+    }
+  ]
+}

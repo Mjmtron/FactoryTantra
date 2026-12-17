@@ -1,0 +1,24 @@
+{
+  "id": "owner-notifications",
+  "title": "Notifications",
+  "description": "Messages from the system and from your team.",
+  "roles": [
+    "all"
+  ],
+  "module": "notifications",
+  "version": "4.0.0",
+  "tags": [
+    "notification",
+    "alert"
+  ],
+  "errors": [],
+  "related": [],
+  "tutorial": null,
+  "verification": "tested",
+  "steps": [
+    {
+      "title": "Read them",
+      "body": "Open **Notifications**. Unread messages are shown first; use **Mark all read** to clear the count."
+    }
+  ]
+}

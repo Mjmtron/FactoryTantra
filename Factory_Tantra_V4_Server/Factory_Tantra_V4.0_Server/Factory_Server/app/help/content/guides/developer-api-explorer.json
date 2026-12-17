@@ -1,0 +1,33 @@
+{
+  "id": "developer-api-explorer",
+  "title": "API Explorer",
+  "description": "Listing routes and probing them safely.",
+  "roles": [
+    "developer"
+  ],
+  "module": "api",
+  "version": "4.0.0",
+  "tags": [
+    "api",
+    "route",
+    "endpoint",
+    "403",
+    "401"
+  ],
+  "errors": [],
+  "related": [
+    "developer-console"
+  ],
+  "tutorial": null,
+  "verification": "tested",
+  "steps": [
+    {
+      "title": "Routes",
+      "body": "Lists every registered endpoint with methods and descriptions; type to filter."
+    },
+    {
+      "title": "Probe",
+      "body": "**Send GET** calls an endpoint as **you**. You see status code, time and a redacted preview. Endpoints your role may not use answer 403: that is the permission system working. Only GET is possible and sign-in, file and the Developer endpoints themselves cannot be probed."
+    }
+  ]
+}

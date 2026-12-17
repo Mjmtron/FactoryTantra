@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+.env
+storage/attachments/*
+storage/backups/*
+storage/logs/*
+storage/tantra.pid
+.pytest_cache/

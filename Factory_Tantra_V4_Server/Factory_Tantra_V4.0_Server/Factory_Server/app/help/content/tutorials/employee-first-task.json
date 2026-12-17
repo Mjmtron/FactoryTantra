@@ -1,0 +1,22 @@
+{
+  "id": "employee-first-task",
+  "title": "Your first task",
+  "roles": [
+    "employee"
+  ],
+  "version": "4.0.0",
+  "steps": [
+    {
+      "title": "Start",
+      "body": "Press Start on a task when you begin."
+    },
+    {
+      "title": "Update",
+      "body": "Press Update progress and enter the pieces you finished now."
+    },
+    {
+      "title": "Problem?",
+      "body": "Press Report a problem if something is wrong."
+    }
+  ]
+}

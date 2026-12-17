@@ -1,0 +1,37 @@
+{
+  "id": "developer-guide",
+  "title": "Developer Guide: start here",
+  "description": "Maintain and diagnose the server from a phone or a computer.",
+  "roles": [
+    "developer"
+  ],
+  "module": "overview",
+  "version": "4.0.0",
+  "tags": [
+    "developer",
+    "overview"
+  ],
+  "errors": [],
+  "related": [
+    "developer-console",
+    "developer-errors",
+    "developer-backup",
+    "developer-restart"
+  ],
+  "tutorial": null,
+  "verification": "tested",
+  "steps": [
+    {
+      "title": "What the Developer role is",
+      "body": "A technical role. It can see health, errors, routes, database structure, network state and run controlled maintenance. It has **no** access to finance, prices or editing orders."
+    },
+    {
+      "title": "Safe versus destructive",
+      "body": "**Safe (read-only):** Overview, Error Centre, API Explorer (GET only), Database, Network, Versions, health and integrity checks, log view.\n**Controlled (confirmation + audit log):** Trigger backup, Restart backend service. Database restore is not available in the app on purpose."
+    },
+    {
+      "title": "Your own account",
+      "body": "Every developer has a personal account with a strong password. Never share a login: every privileged action is recorded under the signed-in name."
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "id": "owner-dashboard",
+  "title": "Dashboard and business analytics",
+  "description": "How to read the Dashboard.",
+  "roles": [
+    "owner",
+    "admin"
+  ],
+  "module": "dashboard",
+  "version": "4.0.0",
+  "tags": [
+    "dashboard",
+    "analytics",
+    "bottleneck",
+    "utilisation",
+    "on time"
+  ],
+  "errors": [],
+  "related": [
+    "owner-profitability",
+    "owner-reports"
+  ],
+  "tutorial": "first-login",
+  "verification": "tested",
+  "steps": [
+    {
+      "title": "Open it",
+      "body": "Choose **Dashboard** in the left menu. It loads live data from the server."
+    },
+    {
+      "title": "Orders on time and delayed orders",
+      "body": "**Orders on time** compares the date of the last production entry with the promised delivery date, over the last 180 days. Until orders have finished it shows *no data yet*; this is correct, not an error. **Delayed orders** lists orders already late."
+    },
+    {
+      "title": "Production bottlenecks",
+      "body": "The bar chart shows pieces still waiting in each process. A tall bar means work is piling up there. *Days to clear backlog* needs about three days of recorded output; before that you see *insufficient history*."
+    },
+    {
+      "title": "Employee and machine utilisation",
+      "body": "These are relative indicators calculated from standard minutes of good output against an assumed 480-minute day. They are not a time clock, and they appear only when there is enough production history."
+    },
+    {
+      "title": "Below minimum stock",
+      "body": "Counts inventory items under their minimum. Open **Inventory** to see which ones."
+    }
+  ]
+}

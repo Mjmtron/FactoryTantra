@@ -1,0 +1,31 @@
+{
+  "id": "admin-quality",
+  "title": "Quality control",
+  "description": "Anomalies, rework and corrections.",
+  "roles": [
+    "admin",
+    "owner"
+  ],
+  "module": "quality",
+  "version": "4.0.0",
+  "tags": [
+    "quality",
+    "rework",
+    "rejection",
+    "anomaly"
+  ],
+  "errors": [],
+  "related": [],
+  "tutorial": null,
+  "verification": "tested",
+  "steps": [
+    {
+      "title": "Three lists",
+      "body": "**Anomalies** are unusual entries the system flagged for review. **Rework** shows pieces sent back. **Corrections** are requested changes to production entries."
+    },
+    {
+      "title": "Reviewing",
+      "body": "Review and decide on items in the phone app or via the API; this desktop screen shows what is open."
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+# Runtime packages (the versions the server was tested with). run_server.py installs these automatically if they are missing.
+# If a pinned version has no installer for your Python version, run_server.py falls back to requirements-flex.txt.
+fastapi==0.162.2
+uvicorn==0.54.0
+sqlalchemy==2.1.8
+alembic==1.20.1
+psycopg==3.3.8
+psycopg-binary==3.3.8
+pydantic-settings==2.16.2
+passlib==1.7.4
+bcrypt==4.0.1
+python-jose==3.5.0
+python-multipart==0.0.33
+openpyxl==3.1.5
+reportlab==5.1.0
+slowapi==0.1.10
+websockets==17.4
+anyio==4.16.0
+xlrd==2.0.1
+segno==1.6.6
+pymupdf==1.24.14
+psutil==7.2.2
+httpx==0.28.1

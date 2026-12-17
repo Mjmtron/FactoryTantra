@@ -1,0 +1,50 @@
+{
+  "id": "developer-console",
+  "title": "Developer Console: health and diagnosing problems",
+  "description": "The Overview, Database and Network tabs.",
+  "roles": [
+    "developer"
+  ],
+  "module": "developer",
+  "version": "4.0.0",
+  "tags": [
+    "diagnose",
+    "health",
+    "tailscale",
+    "postgres",
+    "disk"
+  ],
+  "errors": [
+    "PostgreSQL unavailable",
+    "Backend unreachable"
+  ],
+  "related": [
+    "developer-errors",
+    "developer-api-explorer",
+    "developer-backup"
+  ],
+  "tutorial": "developer-first-look",
+  "verification": "tested",
+  "steps": [
+    {
+      "title": "Overview",
+      "body": "Shows backend and PostgreSQL status, CPU, memory, disk, server uptime, last good health check and background tasks. All values are read from the server, nothing is simulated."
+    },
+    {
+      "title": "Emergency diagnostics",
+      "body": "A list of findings with what to do: PostgreSQL unavailable, disk space warning, failing background tasks, no recent backup, recent error bursts, Tailscale disconnected, drawing folder unreachable."
+    },
+    {
+      "title": "Database tab",
+      "body": "Connection, size, table list with row counts, migration history, current schema version, last valid backup and integrity checks. It is read-only; there is no SQL console."
+    },
+    {
+      "title": "Network tab",
+      "body": "Shows Tailscale state only when the Tailscale client on the server answers. Otherwise it says *unknown* and why: it never guesses. Remember Tailscale connectivity is not the same as Factory Tantra authorisation."
+    },
+    {
+      "title": "If you cannot sign in at all",
+      "body": "Open `/status` on the server address in a browser. It answers without a login: backend *ok* and database *ok/unavailable*."
+    }
+  ]
+}

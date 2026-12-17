@@ -1,0 +1,62 @@
+{
+  "id": "admin-drawing-vault",
+  "title": "Drawing Vault: register and scan the drawing folder",
+  "description": "Index the factory computer's reference PDFs without uploading each one.",
+  "roles": [
+    "admin",
+    "owner"
+  ],
+  "module": "drawings",
+  "version": "4.0.0",
+  "tags": [
+    "drawing",
+    "pdf",
+    "folder",
+    "vault",
+    "alias",
+    "scan"
+  ],
+  "errors": [
+    "Folder browsing is disabled until the owner sets DRAWING_ALLOWED_ROOTS",
+    "outside the approved drawing folders"
+  ],
+  "related": [
+    "admin-orders"
+  ],
+  "tutorial": "first-drawing-folder",
+  "verification": "tested",
+  "steps": [
+    {
+      "title": "How drawings are organised",
+      "body": "Keep one root folder such as `D:\\Factory Tantra\\Ref PDF`, with sub-folders like Company / Product / Variant containing the PDFs. Actual names and depth can vary."
+    },
+    {
+      "title": "Approved roots (set once by the owner or developer)",
+      "body": "Browsing is limited to folders listed in `DRAWING_ALLOWED_ROOTS` in the server's `.env` file. Without it the **Browse Drawing Library** button explains that browsing is disabled."
+    },
+    {
+      "title": "Register the root",
+      "body": "Open **Drawing Vault**, choose **Browse Drawing Library**, move into your root folder and press **Register this folder & scan**. All PDFs below it are indexed recursively. You never register each company or product folder."
+    },
+    {
+      "title": "Scan now and read the status",
+      "body": "**Scan now** rescans immediately; the server also scans on its own schedule. The cards show last scan, PDFs indexed, new, modified, moved/renamed, missing, duplicates, unmatched drawings and scan errors."
+    },
+    {
+      "title": "Aliases",
+      "body": "On the **Aliases** tab teach the system that different spellings mean the same company, product or variant (for example *ABC Ind.* means *ABC Industries*). The list *Folder names found in the library* shows which names are not mapped yet. Removing an alias affects only future matching."
+    },
+    {
+      "title": "Matching and approval",
+      "body": "A drawing is linked automatically only when there is one exact, unambiguous match. When several drawings match, or a drawing sits in a different company's folder, the part shows **choose** and you press **Review** to compare candidates (company, product, variant, drawing number, revision, folder, PDF preview) and **Link this drawing** yourself. Uncertain matches are never linked automatically."
+    },
+    {
+      "title": "Changed drawings",
+      "body": "If a PDF changes after approval it is flagged for review; an approved drawing is never silently replaced."
+    },
+    {
+      "title": "Workers",
+      "body": "Workers open drawings through the app's authenticated viewer; they never see server file paths."
+    }
+  ]
+}

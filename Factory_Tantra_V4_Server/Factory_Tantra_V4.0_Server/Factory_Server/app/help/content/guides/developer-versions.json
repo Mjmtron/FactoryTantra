@@ -1,0 +1,31 @@
+{
+  "id": "developer-versions",
+  "title": "Versions and updating",
+  "description": "What is installed and how updates work.",
+  "roles": [
+    "developer"
+  ],
+  "module": "versions",
+  "version": "4.0.0",
+  "tags": [
+    "version",
+    "update",
+    "upgrade"
+  ],
+  "errors": [],
+  "related": [
+    "developer-backup"
+  ],
+  "tutorial": null,
+  "verification": "tested",
+  "steps": [
+    {
+      "title": "Versions tab",
+      "body": "Backend, desktop frontend, database schema, installation version and last upgrade, plus app versions seen since the server started."
+    },
+    {
+      "title": "Updates",
+      "body": "There is no online update service. Updates are installed manually from a release package; the Update and Upgrade guide lists the steps (back up first)."
+    }
+  ]
+}

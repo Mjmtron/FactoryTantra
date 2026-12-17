@@ -1,0 +1,37 @@
+{
+  "id": "developer-backup",
+  "title": "Backups, verification and restore",
+  "description": "How backups work and how to restore.",
+  "roles": [
+    "developer",
+    "owner"
+  ],
+  "module": "backup",
+  "version": "4.0.0",
+  "tags": [
+    "backup",
+    "restore",
+    "verify",
+    "recovery"
+  ],
+  "errors": [],
+  "related": [
+    "developer-restart"
+  ],
+  "tutorial": null,
+  "verification": "tested",
+  "steps": [
+    {
+      "title": "Trigger a backup",
+      "body": "**Maintenance > Trigger backup**: give a reason and type BACKUP. The backup is created and verified, and the action is audited."
+    },
+    {
+      "title": "History",
+      "body": "The Backup history table shows each backup, size and whether it verified."
+    },
+    {
+      "title": "Restore",
+      "body": "Restoring replaces the database, so it is done on the server computer, not through the app: stop the server, run the documented restore command with its confirmation flag (it first takes a safety backup), then start the server. Always verify the backup first. See the Backup and Restore guide in the documentation."
+    }
+  ]
+}

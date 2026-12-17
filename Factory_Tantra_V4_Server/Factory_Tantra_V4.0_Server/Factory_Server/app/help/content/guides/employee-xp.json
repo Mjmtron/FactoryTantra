@@ -1,0 +1,32 @@
+{
+  "id": "employee-xp",
+  "title": "XP, levels and achievements",
+  "description": "How your effort is recognised.",
+  "roles": [
+    "employee"
+  ],
+  "module": "xp",
+  "version": "4.0.0",
+  "tags": [
+    "xp",
+    "level",
+    "achievement",
+    "leaderboard"
+  ],
+  "errors": [],
+  "related": [
+    "employee-my-work"
+  ],
+  "tutorial": null,
+  "verification": "source-reviewed",
+  "steps": [
+    {
+      "title": "XP and level",
+      "body": "Good finished work earns XP and raises your level. Your level and XP show on **My Work** (desktop) and in the app's profile."
+    },
+    {
+      "title": "Achievements and leaderboard",
+      "body": "Achievements are earned for milestones. The leaderboard compares XP between employees. Owners and developers do not earn XP."
+    }
+  ]
+}

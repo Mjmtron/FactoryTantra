@@ -1,0 +1,28 @@
+{
+  "id": "employee-qr",
+  "title": "Scanning QR labels",
+  "description": "Open a part by scanning its label.",
+  "roles": [
+    "employee"
+  ],
+  "module": "labels",
+  "version": "4.0.0",
+  "tags": [
+    "qr",
+    "scan",
+    "label",
+    "camera"
+  ],
+  "errors": [],
+  "related": [
+    "employee-my-work"
+  ],
+  "tutorial": null,
+  "verification": "source-reviewed",
+  "steps": [
+    {
+      "title": "Scan",
+      "body": "In the phone app use the scan screen and point the camera at the label. The part and its task open. If the label cannot be read, ask your supervisor to print it again."
+    }
+  ]
+}

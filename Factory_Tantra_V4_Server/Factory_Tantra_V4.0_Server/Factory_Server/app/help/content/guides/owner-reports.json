@@ -1,0 +1,32 @@
+{
+  "id": "owner-reports",
+  "title": "Reports",
+  "description": "Choosing and exporting reports.",
+  "roles": [
+    "owner",
+    "admin"
+  ],
+  "module": "reports",
+  "version": "4.0.0",
+  "tags": [
+    "report",
+    "csv",
+    "export"
+  ],
+  "errors": [],
+  "related": [
+    "owner-dashboard"
+  ],
+  "tutorial": null,
+  "verification": "tested",
+  "steps": [
+    {
+      "title": "Open a report",
+      "body": "Go to **Reports** and choose one from the list, for example *delayed orders*, *material shortages*, *rejection report* or *employee performance*."
+    },
+    {
+      "title": "Search, sort and export",
+      "body": "Every table can be searched and sorted. Use the **CSV** button to download the rows for a spreadsheet."
+    }
+  ]
+}
